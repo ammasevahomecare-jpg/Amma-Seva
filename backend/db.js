@@ -1045,6 +1045,28 @@ export const generateNextStaffEmployeeId = (category = 'CGV', existingIds = []) 
   return `${targetPrefix}${String(nextNum).padStart(3, '0')}`
 }
 
+const toBookingView = (b) => {
+  const norm = normalizeBooking(b)
+  return {
+    ...norm,
+    name: norm?.name || norm?.patientName || 'Customer',
+    phone: norm?.phone || '',
+    service: norm?.service || 'Home Healthcare Support',
+    date: norm?.date || (norm?.createdAt ? norm.createdAt.split('T')[0] : '2026-10-19'),
+    time: norm?.time || '10:00 AM',
+    duration: norm?.duration || 'Standard Shift',
+    address: norm?.address || '',
+    status: norm?.status || 'Pending',
+    paymentStatus: norm?.paymentStatus || 'Unpaid',
+    amount: Number(norm?.amount) || 0,
+    baseAmount: Number(norm?.baseAmount) || (Number(norm?.amount) ? Math.round(Number(norm.amount) / 1.18) : 0),
+    gstAmount: Number(norm?.gstAmount) || (Number(norm?.amount) ? Math.round(Number(norm.amount) - (Number(norm?.baseAmount) || Math.round(Number(norm.amount) / 1.18))) : 0),
+    assignedStaff: norm?.assignedStaff || null
+  }
+}
+
+let lastGigExpiryAt = 0
+
 export const db = {
   // Initialize Database
   init: async () => {
@@ -1733,6 +1755,19 @@ export const db = {
           }
         }
 
+        // Indexes for the most frequent lookups (safe to run on every start)
+        const indexes = [
+          ['bookings', 'userId'], ['bookings', 'phone'], ['bookings', 'assignedStaffId'], ['bookings', 'status'],
+          ['users', 'phone'], ['caregivers', 'phone'], ['caregivers', 'name'], ['mtps', 'phone']
+        ]
+        for (const [table, column] of indexes) {
+          try {
+            await connection.query(`ALTER TABLE ${table} ADD INDEX idx_${table}_${column} (${column})`)
+          } catch (e) {
+            if (e.code !== 'ER_DUP_KEYNAME') console.warn(`[MySQL] Index ${table}.${column} skipped:`, e.message)
+          }
+        }
+
         connection.release()
         useMySQL = true
         console.log(`✅ MySQL Tables verified and seeded successfully!`)
@@ -1810,25 +1845,87 @@ export const db = {
       const data = await readJSONDb()
       list = [...(data.bookings || [])].reverse()
     }
-    return list.map(b => {
-      const norm = normalizeBooking(b)
-      return {
-        ...norm,
-        name: norm?.name || norm?.patientName || 'Customer',
-        phone: norm?.phone || '',
-        service: norm?.service || 'Home Healthcare Support',
-        date: norm?.date || (norm?.createdAt ? norm.createdAt.split('T')[0] : '2026-10-19'),
-        time: norm?.time || '10:00 AM',
-        duration: norm?.duration || 'Standard Shift',
-        address: norm?.address || '',
-        status: norm?.status || 'Pending',
-        paymentStatus: norm?.paymentStatus || 'Unpaid',
-        amount: Number(norm?.amount) || 0,
-        baseAmount: Number(norm?.baseAmount) || (Number(norm?.amount) ? Math.round(Number(norm.amount) / 1.18) : 0),
-        gstAmount: Number(norm?.gstAmount) || (Number(norm?.amount) ? Math.round(Number(norm.amount) - (Number(norm?.baseAmount) || Math.round(Number(norm.amount) / 1.18))) : 0),
-        assignedStaff: norm?.assignedStaff || null
+    return list.map(toBookingView)
+  },
+
+  // Only the bookings the shift-reminder job cares about (it runs every 5 minutes)
+  getReminderCandidates: async () => {
+    const wanted = (b) => ['confirmed', 'active'].includes(String(b.status || '').toLowerCase()) && !!b.assignedStaff
+    if (useMySQL) {
+      const [rows] = await pool.query("SELECT * FROM bookings WHERE status IN ('Confirmed', 'Active') AND assignedStaff IS NOT NULL AND assignedStaff <> ''")
+      return (rows || []).map(toBookingView)
+    }
+    const data = await readJSONDb()
+    return (data.bookings || []).filter(wanted).map(toBookingView)
+  },
+
+  // All reviews for a set of bookings in one query
+  getReviewsByBookingIds: async (bookingIds) => {
+    const ids = (bookingIds || []).map(Number).filter(Boolean)
+    if (ids.length === 0) return []
+    if (useMySQL) {
+      const [rows] = await pool.query('SELECT * FROM reviews WHERE bookingId IN (?)', [ids])
+      return rows
+    }
+    const data = await readJSONDb()
+    const set = new Set(ids)
+    return (data.reviews || []).filter(r => set.has(Number(r.bookingId)))
+  },
+
+  // Customer deletes their own account: personal details are removed, but the booking
+  // rows (date, service, amounts) stay because the accounts / GST records need them.
+  anonymizeUser: async (id) => {
+    const blank = ['phone', 'address', 'patientName', 'patientAge', 'patientNeeds', 'prescription', 'googleMapLocation', 'vitals', 'careLogs']
+    if (useMySQL) {
+      const connection = await pool.getConnection()
+      try {
+        await connection.beginTransaction()
+        const [users] = await connection.query('SELECT * FROM users WHERE id = ?', [id])
+        const user = users[0]
+        if (!user) {
+          await connection.rollback()
+          return false
+        }
+        const phone = String(user.phone || '').replace(/\D/g, '').slice(-10)
+        const owned = phone ? 'userId = ? OR (phone = ? AND (userId IS NULL OR userId = 0))' : 'userId = ?'
+        await connection.query(
+          `UPDATE bookings SET name = 'Deleted User', ${blank.map(c => `${c} = ''`).join(', ')}, userId = NULL WHERE ${owned}`,
+          phone ? [id, phone] : [id]
+        )
+        const contacts = [user.email, user.phone].filter(Boolean)
+        if (contacts.length) {
+          await connection.query('DELETE FROM notifications WHERE recipient IN (?)', [contacts])
+          await connection.query('DELETE FROM otp_verifications WHERE email IN (?)', [contacts])
+        }
+        await connection.query('DELETE FROM users WHERE id = ?', [id])
+        await connection.commit()
+        return true
+      } catch (err) {
+        await connection.rollback()
+        throw err
+      } finally {
+        connection.release()
       }
-    })
+    }
+    const data = await readJSONDb()
+    const user = (data.users || []).find(u => u.id === Number(id))
+    if (!user) return false
+    const phone = String(user.phone || '').replace(/\D/g, '').slice(-10)
+    for (const b of data.bookings || []) {
+      const hasOwner = Number(b.userId) > 0
+      const mine = Number(b.userId) === Number(id) || (!hasOwner && phone && String(b.phone || '').replace(/\D/g, '').slice(-10) === phone)
+      if (!mine) continue
+      b.name = 'Deleted User'
+      for (const c of blank) b[c] = ''
+      if (b.email) b.email = ''
+      b.userId = null
+    }
+    const contacts = [user.email, user.phone].filter(Boolean)
+    data.notifications = (data.notifications || []).filter(n => !contacts.includes(n.recipient))
+    data.otps = (data.otps || []).filter(o => !contacts.includes(o.email))
+    data.users = data.users.filter(u => u.id !== Number(id))
+    await writeJSONDb(data)
+    return true
   },
 
   addBooking: async (bookingData) => {
@@ -2836,68 +2933,8 @@ export const db = {
     }
   },
 
-  deleteUser: async (id) => {
-    if (useMySQL) {
-      try {
-        const [userRows] = await pool.query('SELECT * FROM users WHERE id = ?', [id])
-        const user = userRows[0] || null
-
-        if (user) {
-          // Delete all bookings associated with user id, phone, or email
-          await pool.query('DELETE FROM bookings WHERE userId = ? OR phone = ? OR email = ?', [id, user.phone, user.email])
-          // Delete user notifications
-          await pool.query('DELETE FROM notifications WHERE recipient = ? OR recipient = ?', [user.email, user.phone])
-          // Delete user OTPs
-          if (user.email) await pool.query('DELETE FROM otp_verifications WHERE email = ?', [user.email])
-          if (user.phone) await pool.query('DELETE FROM otp_verifications WHERE email = ?', [user.phone])
-        } else {
-          await pool.query('DELETE FROM bookings WHERE userId = ?', [id])
-        }
-
-        const [result] = await pool.query('DELETE FROM users WHERE id = ?', [id])
-        return result.affectedRows > 0
-      } catch (err) {
-        console.error('[MySQL deleteUser Error]:', err)
-        return false
-      }
-    } else {
-      const data = await readJSONDb()
-      if (!data.users) data.users = []
-      const initialLength = data.users.length
-      const user = data.users.find(u => u.id === Number(id))
-      data.users = data.users.filter(u => u.id !== Number(id))
-
-      if (user) {
-        // Remove all user's bookings completely
-        if (data.bookings) {
-          data.bookings = data.bookings.filter(b => 
-            b.userId !== Number(id) && 
-            b.phone !== user.phone && 
-            (b.email ? b.email.toLowerCase() !== user.email.toLowerCase() : true)
-          )
-        }
-        // Remove user's notifications
-        if (data.notifications) {
-          data.notifications = data.notifications.filter(n => 
-            n.recipient !== user.email && 
-            n.recipient !== user.phone
-          )
-        }
-        // Remove user's OTPs completely
-        if (data.otps) {
-          data.otps = data.otps.filter(o => 
-            o.email !== user.email && 
-            o.email !== user.phone
-          )
-        }
-      } else if (data.bookings) {
-        data.bookings = data.bookings.filter(b => b.userId !== Number(id))
-      }
-
-      await writeJSONDb(data)
-      return data.users.length < initialLength
-    }
-  },
+  // Admin "delete customer": same rule as self-delete, booking / billing rows are never removed
+  deleteUser: async (id) => db.anonymizeUser(id),
 
   // Admin CRUD operations: Bookings (Full Edit & Delete)
   adminUpdateBooking: async (id, bookingData) => {
@@ -3953,8 +3990,11 @@ export const db = {
     const today = new Date().toISOString().split('T')[0]
     if (useMySQL) {
       try {
-        // Auto-expire unassigned MTP bookings from past dates
-        await pool.query(
+        // Auto-expire unassigned MTP bookings from past dates.
+        // At most once in 10 minutes: this function is polled by every online MTP.
+        if (Date.now() - lastGigExpiryAt > 10 * 60 * 1000) {
+          lastGigExpiryAt = Date.now()
+          await pool.query(
           `UPDATE bookings 
            SET status = 'Expired' 
            WHERE (isMtp = 1 OR LOWER(service) LIKE '%mtp%' OR LOWER(service) LIKE '%escort%' OR LOWER(service) LIKE '%errand%' OR LOWER(service) LIKE '%walking%' OR LOWER(service) LIKE '%companion%') 
@@ -3968,6 +4008,7 @@ export const db = {
                OR (STR_TO_DATE(date, '%Y-%m-%d') < CURDATE())
              )`
         )
+        }
       } catch (expErr) {
         console.warn('[MySQL Auto-Expire Warning]:', expErr.message)
       }

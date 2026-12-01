@@ -1,3 +1,4 @@
+import { apiUrl } from "@/lib/apiBase";
 import React, { useState, useEffect, useRef } from "react";
 import { 
   X, 
@@ -130,7 +131,7 @@ export function DocumentViewerModal({
   const downloadFileName = `${cleanApplicant}${cleanTitle}${ext}`;
 
   // Build rendered URLs
-  const proxyViewerUrl = `/api/proxy-document?url=${encodeURIComponent(docUrl)}`;
+  const proxyViewerUrl = apiUrl(`/api/proxy-document?url=${encodeURIComponent(docUrl)}`);
   const googleViewerUrl = `https://docs.google.com/viewer?url=${encodeURIComponent(docUrl)}&embedded=true`;
 
   // Safe download trigger

@@ -171,6 +171,8 @@ const uploadToCloudinary = async (base64Str) => {
   if (base64Str.startsWith('http://') || base64Str.startsWith('https://')) {
     return base64Str
   }
+  // Two attempts: a failed upload leaves the whole file inside the database
+  for (let attempt = 1; ; attempt++) {
   try {
     // Check if base64 data header explicitly denotes a PDF or Office document
     const isDoc = base64Str.startsWith('data:application/pdf') || 
@@ -186,8 +188,13 @@ const uploadToCloudinary = async (base64Str) => {
     })
     return uploadResponse.secure_url
   } catch (error) {
+    if (attempt < 2) {
+      await new Promise(r => setTimeout(r, 800))
+      continue
+    }
     console.warn('Cloudinary upload warning (using base64 fallback):', error.message)
     return base64Str
+  }
   }
 }
 
@@ -1423,7 +1430,13 @@ app.set('trust proxy', 1)
 // The frontend is served from this same server (and via the Vite proxy in dev), so cross-origin
 // access is only granted to explicitly configured origins.
 const ALLOWED_ORIGINS = new Set(
-  [process.env.APP_URL || 'https://ammaseva.in', 'https://www.ammaseva.in', ...(process.env.ALLOWED_ORIGINS || '').split(',')]
+  [
+    process.env.APP_URL || 'https://ammaseva.in',
+    'https://www.ammaseva.in',
+    'https://localhost', // Android app (Capacitor)
+    'capacitor://localhost', // iPhone app (Capacitor)
+    ...(process.env.ALLOWED_ORIGINS || '').split(',')
+  ]
     .map(o => o.trim().replace(/\/$/, ''))
     .filter(Boolean)
 )
@@ -2138,7 +2151,7 @@ const runShiftReminderScheduler = async () => {
     const nowIST = new Date(nowStr)
     const todayYMD = `${nowIST.getFullYear()}-${String(nowIST.getMonth() + 1).padStart(2, '0')}-${String(nowIST.getDate()).padStart(2, '0')}`
 
-    const bookings = await db.getBookings()
+    const bookings = await db.getReminderCandidates()
     if (!Array.isArray(bookings)) return
 
     for (const b of bookings) {
@@ -3813,15 +3826,23 @@ app.get('/api/user/bookings', authenticateUser, async (req, res) => {
   try {
     const user = await db.getUserById(req.userId)
     const list = await db.getBookingsByUserId(req.userId, user ? user.phone : null)
+    // One query for all reviews, and each staff member looked up only once
+    const reviews = await db.getReviewsByBookingIds(list.map(b => b.id))
+    const reviewByBooking = new Map(reviews.map(r => [Number(r.bookingId), r]))
+    const lookups = new Map()
+    const once = (key, load) => {
+      if (!lookups.has(key)) lookups.set(key, load())
+      return lookups.get(key)
+    }
     const listWithStaffDetails = await Promise.all(list.map(async (booking) => {
-      const review = await db.getReviewByBookingId(booking.id)
+      const review = reviewByBooking.get(Number(booking.id))
       let extendedBooking = {
         ...booking,
         isReviewed: !!review,
         review: review || null
       }
       if (booking.assignedStaff && booking.assignedStaff.trim() && booking.assignedStaff.trim().toLowerCase() !== 'unassigned') {
-        const caregiver = await db.getCaregiverByName(booking.assignedStaff)
+        const caregiver = await once(`cg:${booking.assignedStaff}`, () => db.getCaregiverByName(booking.assignedStaff))
         if (caregiver) {
           extendedBooking.caregiverDetails = {
             name: caregiver.name,
@@ -3835,7 +3856,7 @@ app.get('/api/user/bookings', authenticateUser, async (req, res) => {
             uniqueId: caregiver.uniqueId || caregiver.referCode || ''
           }
         } else {
-          const mtp = await db.getMTPByName(booking.assignedStaff)
+          const mtp = await once(`mtp:${booking.assignedStaff}`, () => db.getMTPByName(booking.assignedStaff))
           if (mtp) {
             extendedBooking.caregiverDetails = {
               name: mtp.name,
@@ -3866,6 +3887,44 @@ app.get('/api/user/bookings', authenticateUser, async (req, res) => {
   } catch (err) {
     console.error('Failed to retrieve user bookings list:', err)
     res.status(500).json({ error: 'Failed to retrieve bookings list.' })
+  }
+})
+
+// A customer who still has a running booking or a balance due cannot be deleted:
+// removing their phone and address would leave that booking impossible to serve or collect.
+const findBookingsBlockingDeletion = async (user) => {
+  const bookings = await db.getBookingsByUserId(user.id, user.phone)
+  return bookings.filter(b => {
+    const status = String(b.status || 'Pending').toLowerCase()
+    if (['cancelled', 'rejected', 'expired'].includes(status)) return false
+    if (status !== 'completed') return true
+    return String(b.paymentStatus || '').toLowerCase() !== 'paid' && Number(b.balanceAmount) > 0
+  })
+}
+
+// DELETE own account (customers only; app stores require this)
+app.delete('/api/user/account', rateLimit({ windowMs: 60 * 60 * 1000, max: 20 }), authenticateUser, async (req, res) => {
+  if (req.role !== 'user' && req.role !== 'customer') {
+    return res.status(403).json({ success: false, error: 'Staff accounts are closed by the Amma Seva office. Please contact the admin.' })
+  }
+  if (req.body?.confirm !== 'DELETE') {
+    return res.status(400).json({ success: false, error: 'Type DELETE to confirm.' })
+  }
+  try {
+    const user = await db.getUserById(req.userId)
+    if (!user) return res.status(404).json({ success: false, error: 'Account not found.' })
+
+    const blocking = await findBookingsBlockingDeletion(user)
+    if (blocking.length > 0) {
+      return res.status(409).json({ success: false, error: `You have ${blocking.length} booking(s) that are still open or have a balance due. Please cancel or settle them first, or contact support.` })
+    }
+
+    await db.anonymizeUser(req.userId)
+    console.log(`[Account Deletion] Customer ID ${req.userId} deleted their own account.`)
+    res.json({ success: true })
+  } catch (err) {
+    console.error('Failed to delete own account:', err)
+    res.status(500).json({ success: false, error: 'Could not delete the account. Please try again.' })
   }
 })
 
@@ -5553,12 +5612,17 @@ app.delete('/api/admin/user/:id', authenticateAdmin, async (req, res) => {
     } else if (role === 'mtp' || role === 'partner') {
       deleted = await db.deleteMTP(id)
     } else {
+      const user = await db.getUserById(id)
+      const blocking = user ? await findBookingsBlockingDeletion(user) : []
+      if (blocking.length > 0) {
+        return res.status(409).json({ success: false, error: `This customer has ${blocking.length} booking(s) that are open or have a balance due (#${blocking.map(b => b.id).join(', #')}). Cancel or settle them first.` })
+      }
       deleted = await db.deleteUser(id)
     }
 
     if (deleted) {
-      console.log(`[Admin Account Deletion] ID ${id} (${role}) and all related records completely purged from database.`)
-      res.json({ success: true, message: `Account (Role: ${role}) and all associated records permanently purged from database.` })
+      console.log(`[Admin Account Deletion] ID ${id} (${role}) deleted.`)
+      res.json({ success: true, message: `Account (Role: ${role}) deleted.` })
     } else {
       res.status(404).json({ success: false, error: 'User account not found in database.' })
     }

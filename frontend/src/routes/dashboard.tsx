@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { SiteLayout } from "@/components/SiteLayout";
 import { DocumentViewerModal } from "@/components/DocumentViewerModal";
+import { DeleteAccountSection } from "@/components/DeleteAccountSection";
 import { validateName, validatePhone, validateEmail, validateAddress, sanitizeIndianPhone, sanitizeName } from "@/lib/validation";
 import { fetchServices, type Service } from "../lib/services";
 import { downloadIdCardImage, getCleanIdCardDesignation } from "@/lib/idCardDownload";
@@ -1003,10 +1004,16 @@ function CustomerDashboard() {
   useEffect(() => {
     if (isCaretaker && caretaker?.isMtp && (caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active")) {
       fetchAvailableGigs();
-      const interval = setInterval(() => {
-        fetchAvailableGigs();
-      }, 12000);
-      return () => clearInterval(interval);
+      // Poll only while the screen is visible, and refresh at once when the MTP comes back
+      const refreshIfVisible = () => {
+        if (!document.hidden) fetchAvailableGigs();
+      };
+      const interval = setInterval(refreshIfVisible, 20000);
+      document.addEventListener("visibilitychange", refreshIfVisible);
+      return () => {
+        clearInterval(interval);
+        document.removeEventListener("visibilitychange", refreshIfVisible);
+      };
     }
   }, [isCaretaker, caretaker?.isMtp, caretaker?.status]);
 
@@ -5142,6 +5149,7 @@ function CustomerDashboard() {
               </div>
             );
           })()}
+          {user && <DeleteAccountSection onDeleted={handleLogout} />}
         </div>
       ) : isMtpBooking ? (
             // =========================================================================

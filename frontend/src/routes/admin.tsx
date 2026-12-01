@@ -2076,7 +2076,7 @@ function AdminPage() {
   };
 
   const handleDeleteUser = (id: number) => {
-    if (window.confirm("Are you sure you want to permanently delete this user customer account? All associated bookings and data will be wiped from the database.")) {
+    if (window.confirm("Are you sure you want to permanently delete this user customer account? Billing records of their bookings are kept without their personal details.")) {
       const token = localStorage.getItem("ammaseva_admin_token");
       fetch(`/api/admin/user/${id}?role=customer`, {
         method: "DELETE",
@@ -7063,10 +7063,12 @@ function AdminPage() {
                               <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-1.5 leading-relaxed font-medium">
                                 <div className="flex items-center gap-1.5 font-bold text-rose-900">
                                   <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
-                                  <span>Database Wipe Warning</span>
+                                  <span>This cannot be undone</span>
                                 </div>
                                 <p>
-                                  Deleting this user will permanently purge their profile, authentication credentials, linked booking orders, medical records, and OTP verification entries from the database.
+                                  {["customer", "user"].includes(userDeleteConfirmModal.account.role || "customer")
+                                    ? "The customer's login, contact details and patient notes will be removed. Booking records (date, service, amount) are kept for accounts and GST, shown as \"Deleted User\"."
+                                    : "This permanently removes the staff profile, login and OTP entries from the database. Booking records are not removed."}
                                 </p>
                               </div>
 
