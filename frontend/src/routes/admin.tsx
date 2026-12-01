@@ -459,6 +459,7 @@ function AdminPage() {
   }
 
   const [idCards, setIdCards] = useState<StaffIdCard[]>([]);
+  const [staffTab, setStaffTab] = useState<"NUR" | "CGV" | "EMP">("NUR");
   const [idCardCategoryTab, setIdCardCategoryTab] = useState<"ALL" | "EMP" | "MTP" | "NUR" | "CGV">("ALL");
   const [idCardSearch, setIdCardSearch] = useState("");
   const [selectedCardForView, setSelectedCardForView] = useState<StaffIdCard | null>(null);
@@ -3306,6 +3307,50 @@ function AdminPage() {
       ((c?.referralCode || "").toLowerCase().includes(q))
     );
   });
+
+  // Same nurse detection rule the staff ID cards use
+  const isNurseStaff = (c: any) =>
+    c?.staffCategory === "NUR" ||
+    (c?.employeeId || "").includes("NUR") ||
+    /nurse|nursing|icu|gnm|clinical|sister|dr\./i.test(c?.specialty || "") ||
+    /nurse|sister|dr\./i.test(c?.name || "") ||
+    /nurse/i.test(c?.designation || "");
+
+  const filteredNurses = filteredCaregivers.filter(c => isNurseStaff(c));
+  const filteredCareOnly = filteredCaregivers.filter(c => !isNurseStaff(c));
+  const visibleCaregivers = staffTab === "NUR" ? filteredNurses : filteredCareOnly;
+  const filteredOfficeEmployees = idCards.filter(card => {
+    if (card.staffCategory !== "EMP") return false;
+    const q = searchQuery.toLowerCase();
+    return [card.name, card.phone, card.email, card.designation, card.employeeId]
+      .some(v => String(v || "").toLowerCase().includes(q));
+  });
+
+  const renderContactButtons = (phone: string | undefined, name: string | undefined) => {
+    const digits = String(phone || "").replace(/\D/g, "").slice(-10);
+    if (digits.length !== 10) return null;
+    const message = `Hi ${name || ""}, this is Amma Seva.`;
+    return (
+      <div className="flex items-center gap-2 mt-2">
+        <a
+          href={`tel:+91${digits}`}
+          className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-[#1e2a5a] hover:text-white text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all"
+          title="Call"
+        >
+          <Phone className="h-3.5 w-3.5" /> Call
+        </a>
+        <a
+          href={`https://wa.me/91${digits}?text=${encodeURIComponent(message)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 text-xs font-bold flex items-center gap-1.5 transition-all border border-emerald-200"
+          title="Chat on WhatsApp"
+        >
+          <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+        </a>
+      </div>
+    );
+  };
 
   const filteredEnquiries = enquiries.filter(e =>
     (e?.name || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -6158,16 +6203,72 @@ function AdminPage() {
                     <div className="flex justify-between items-center bg-white border border-slate-200/80 rounded-2xl p-6 shadow-md shadow-slate-100/40 premium-card">
                       <div>
                         <h3 className="text-lg font-extrabold text-[#1e2a5a] font-display">Employees &amp; Staff</h3>
-                        <p className="text-xs text-slate-400 mt-0.5 font-medium">Total: {filteredCaregivers.length} employees</p>
+                        <p className="text-xs text-slate-400 mt-0.5 font-medium">Total: {staffTab === "EMP" ? `${filteredOfficeEmployees.length} employees` : `${visibleCaregivers.length} ${staffTab === "NUR" ? "nurses" : "caregivers"}`}</p>
                       </div>
                       <button
-                        onClick={() => openAddModal("caregiver")}
+                        onClick={() => {
+                          if (staffTab === "EMP") {
+                            handleOpenIssueEmployeeModal("EMP");
+                            return;
+                          }
+                          openAddModal("caregiver");
+                          if (staffTab === "NUR") setCaregiverSpecialty("Home Nursing Services");
+                        }}
                         className="btn-primary py-2 px-4 text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md"
                       >
-                        <Plus className="h-4 w-4" /> Add New Staff
+                        <Plus className="h-4 w-4" /> {staffTab === "NUR" ? "Add Nurse" : staffTab === "CGV" ? "Add Caregiver" : "Add Employee"}
                       </button>
                     </div>
 
+                    <div className="flex flex-wrap gap-2">
+                      {([
+                        { key: "NUR", label: "Nurses", count: filteredNurses.length },
+                        { key: "CGV", label: "Caregivers", count: filteredCareOnly.length },
+                        { key: "EMP", label: "Employees", count: filteredOfficeEmployees.length }
+                      ] as const).map(tab => (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => setStaffTab(tab.key)}
+                          className={`px-4 py-2 rounded-full text-xs font-bold border transition-all cursor-pointer ${staffTab === tab.key
+                            ? "bg-[#1e2a5a] text-white border-[#1e2a5a]"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-[#c9a24c]"}`}
+                        >
+                          {tab.label} ({tab.count})
+                        </button>
+                      ))}
+                    </div>
+
+                    {staffTab === "EMP" && (
+                      <div className="space-y-3">
+                        {filteredOfficeEmployees.length === 0 && (
+                          <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-8 text-center text-xs text-slate-500">No employees found.</div>
+                        )}
+                        {filteredOfficeEmployees.map(emp => (
+                          <div key={emp.id} className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                              <div className="font-bold text-[#1e2a5a] font-display text-base">{emp.name}</div>
+                              <div className="text-xs text-slate-500 font-medium mt-0.5">{emp.designation} • {emp.employeeId} • {emp.status}</div>
+                              <div className="text-xs text-slate-400 font-semibold mt-0.5">{[emp.phone, emp.email].filter(Boolean).join(" • ")}</div>
+                              {renderContactButtons(emp.phone, emp.name)}
+                            </div>
+                            <div className="flex gap-2">
+                              <button type="button" onClick={() => setSelectedCardForView(emp)} className="p-2 rounded-lg bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 border border-indigo-200 cursor-pointer" title="View Official Staff ID Card">
+                                <CreditCard className="h-3.5 w-3.5" />
+                              </button>
+                              <button type="button" onClick={() => handleOpenEditIdCardModal(emp)} className="p-2 rounded-lg bg-slate-50 hover:bg-[#c9a24c]/15 text-[#c9a24c] border border-slate-200 cursor-pointer" title="Edit Employee">
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              <button type="button" onClick={() => handleDeleteEmployee(emp.originalId, emp.name)} className="p-2 rounded-lg bg-rose-50 hover:bg-rose-500 hover:text-white text-rose-500 border border-rose-100 cursor-pointer" title="Remove Employee">
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {staffTab !== "EMP" && (
                     <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-md shadow-slate-100/30 premium-card">
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm text-slate-700 min-w-[750px]">
@@ -6181,7 +6282,10 @@ function AdminPage() {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {filteredCaregivers.map((c) => (
+                            {visibleCaregivers.length === 0 && (
+                              <tr><td colSpan={5} className="py-8 text-center text-xs text-slate-500">No {staffTab === "NUR" ? "nurses" : "caregivers"} found.</td></tr>
+                            )}
+                            {visibleCaregivers.map((c) => (
                               <tr key={c.id} className="hover:bg-slate-50/50 transition-colors">
                                 <td className="py-4 px-6">
                                   <div className="flex items-center gap-4">
@@ -6234,6 +6338,7 @@ function AdminPage() {
                                       </div>
                                       <div className="text-xs text-slate-400 mt-1.5 font-semibold">{c.phone}</div>
                                       <div className="text-xs text-slate-500 font-medium mt-0.5">{c.email}</div>
+                                      {renderContactButtons(c.phone, c.name)}
                                       {Number(c.rating) > 0 ? (
                                         <button
                                           onClick={() => setSelectedCaregiverForReviews(c)}
@@ -6417,6 +6522,7 @@ function AdminPage() {
                         </table>
                       </div>
                     </div>
+                    )}
                   </div>
                 )}
 
@@ -11898,6 +12004,15 @@ function AdminPage() {
                             onChange={e => handleFileChange(e, setServiceImage)}
                             className="w-full text-[10px] text-slate-500 file:mr-2 file:py-1 file:px-2 file:rounded-lg file:border-0 file:text-[9px] file:font-semibold file:bg-slate-200 file:text-slate-700 hover:file:bg-slate-300 cursor-pointer"
                           />
+                          {serviceImage && (
+                            <button
+                              type="button"
+                              onClick={() => setServiceImage("")}
+                              className="shrink-0 px-2 py-1 rounded-lg text-[9px] font-bold text-red-600 bg-red-50 hover:bg-red-100 cursor-pointer"
+                            >
+                              Remove photo
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>

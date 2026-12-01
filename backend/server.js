@@ -5800,7 +5800,8 @@ app.put('/api/services/:id', authenticateAdmin, async (req, res) => {
   }
   const slugVal = slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '')
   try {
-    const uploadedImage = image ? await uploadToCloudinary(image) : undefined
+    // An empty string means the admin removed the photo; undefined keeps the current one.
+    const uploadedImage = image !== undefined ? await uploadToCloudinary(image) : undefined
     const uploadedImages = Array.isArray(images)
       ? await Promise.all(images.map(img => img.startsWith('data:') ? uploadToCloudinary(img) : img))
       : undefined
