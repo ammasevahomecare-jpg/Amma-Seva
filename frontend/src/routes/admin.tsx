@@ -2878,7 +2878,7 @@ function AdminPage() {
       const collected = isPaid ? totalAmount : (b.advancePaid !== undefined ? Number(b.advancePaid) : 0);
       const balanceDue = isPaid ? 0 : (b.balanceAmount !== undefined && b.balanceAmount !== null ? Math.max(0, Number(b.balanceAmount)) : Math.max(0, totalAmount - collected));
       const baseAmount = Number(b.baseAmount) || Math.round(totalAmount / 1.18);
-      const gstAmount = Number(b.gstAmount) !== undefined ? Number(b.gstAmount) : Math.max(0, totalAmount - baseAmount);
+      const gstAmount = b.gstAmount != null ? Number(b.gstAmount) : Math.max(0, totalAmount - baseAmount);
       const cgst = Math.round(gstAmount / 2);
       const sgst = gstAmount - cgst;
       const statusLabel = balanceDue <= 0 ? "Settled" : "Pending Balance";
@@ -3782,7 +3782,7 @@ function AdminPage() {
                           </div>
 
                           {/* SVG Column Chart with proper dynamic height rendering */}
-                          <div className="h-44 flex items-end justify-between gap-6 px-4">
+                          <div className="h-44 flex items-end justify-between gap-1.5 sm:gap-6 px-0 sm:px-4">
                             {monthlyRevenueChart.map((item, idx) => (
                               <div key={idx} className="flex-1 flex flex-col items-center gap-2 group cursor-pointer">
                                 <div className="w-full flex items-end justify-center h-32 relative">
@@ -3793,7 +3793,7 @@ function AdminPage() {
 
                                   <div
                                     style={{ height: `${item.height}%` }}
-                                    className="bg-gradient-to-t from-[#1e2a5a]/80 to-[#1e2a5a] group-hover:from-[#c9a24c] group-hover:to-[#c9a24c] transition-all duration-300 rounded-t-lg w-8 sm:w-10 shadow-sm flex flex-col justify-end items-center text-[8px] text-white font-extrabold pb-1.5"
+                                    className="bg-gradient-to-t from-[#1e2a5a]/80 to-[#1e2a5a] group-hover:from-[#c9a24c] group-hover:to-[#c9a24c] transition-all duration-300 rounded-t-lg w-full max-w-8 sm:max-w-10 shadow-sm flex flex-col justify-end items-center text-[8px] text-white font-extrabold pb-1.5"
                                   >
                                     {item.value > 0 && <span className="mb-0.5 truncate px-0.5">₹{item.value > 999 ? `${(item.value / 1000).toFixed(0)}k` : item.value}</span>}
                                   </div>
@@ -4701,7 +4701,7 @@ function AdminPage() {
                     const collected = isPaid ? tot : (b.advancePaid !== undefined ? Number(b.advancePaid) : 0);
                     const balance = isPaid ? 0 : (b.balanceAmount !== undefined && b.balanceAmount !== null ? Math.max(0, Number(b.balanceAmount)) : Math.max(0, tot - collected));
                     const base = Number(b.baseAmount) || Math.round(tot / 1.18);
-                    const gst = Number(b.gstAmount) !== undefined ? Number(b.gstAmount) : Math.max(0, tot - base);
+                    const gst = b.gstAmount != null ? Number(b.gstAmount) : Math.max(0, tot - base);
                     const cgst = Math.round(gst / 2);
                     const sgst = gst - cgst;
 
@@ -4972,7 +4972,7 @@ function AdminPage() {
                           </div>
 
                           {/* From Date */}
-                          <div className="lg:col-span-2 flex items-center gap-2 bg-slate-50/80 border border-slate-200 rounded-xl px-3 py-1.5">
+                          <div className="min-w-0 lg:col-span-3 2xl:col-span-2 flex items-center gap-2 bg-slate-50/80 border border-slate-200 rounded-xl px-3 py-1.5">
                             <span className="text-[10px] font-extrabold uppercase text-slate-400 shrink-0">From</span>
                             <input
                               type="date"
@@ -4981,12 +4981,12 @@ function AdminPage() {
                                 setAccountsStartDate(e.target.value);
                                 setAccountsMonthFilter("all");
                               }}
-                              className="w-full bg-transparent outline-none text-xs font-bold text-slate-700"
+                              className="min-w-0 w-full bg-transparent outline-none text-xs font-bold text-slate-700"
                             />
                           </div>
 
                           {/* To Date */}
-                          <div className="lg:col-span-2 flex items-center gap-2 bg-slate-50/80 border border-slate-200 rounded-xl px-3 py-1.5">
+                          <div className="min-w-0 lg:col-span-3 2xl:col-span-2 flex items-center gap-2 bg-slate-50/80 border border-slate-200 rounded-xl px-3 py-1.5">
                             <span className="text-[10px] font-extrabold uppercase text-slate-400 shrink-0">To</span>
                             <input
                               type="date"
@@ -4995,7 +4995,7 @@ function AdminPage() {
                                 setAccountsEndDate(e.target.value);
                                 setAccountsMonthFilter("all");
                               }}
-                              className="w-full bg-transparent outline-none text-xs font-bold text-slate-700"
+                              className="min-w-0 w-full bg-transparent outline-none text-xs font-bold text-slate-700"
                             />
                           </div>
 
@@ -5040,7 +5040,7 @@ function AdminPage() {
                       {/* Accounts Table */}
                       <div className="bg-white border border-slate-200/80 rounded-2xl shadow-md shadow-slate-100/30 overflow-hidden premium-card">
                         <div className="overflow-x-auto">
-                          <table className="w-full text-left border-collapse text-sm min-w-[1000px]">
+                          <table className="admin-table w-full text-left border-collapse text-sm min-w-[900px]">
                             <thead>
                               <tr className="bg-[#1e2a5a]/5 border-b border-slate-200/80 text-[#1e2a5a] text-xs font-bold uppercase tracking-wider">
                                 <th className="py-4 px-5">Ref &amp; Date</th>
@@ -5071,7 +5071,7 @@ function AdminPage() {
                                   const collected = isPaid ? tot : (b.advancePaid !== undefined ? Number(b.advancePaid) : 0);
                                   const balanceDue = isPaid ? 0 : (b.balanceAmount !== undefined && b.balanceAmount !== null ? Math.max(0, Number(b.balanceAmount)) : Math.max(0, tot - collected));
                                   const base = Number(b.baseAmount) || Math.round(tot / 1.18);
-                                  const gst = Number(b.gstAmount) !== undefined ? Number(b.gstAmount) : Math.max(0, tot - base);
+                                  const gst = b.gstAmount != null ? Number(b.gstAmount) : Math.max(0, tot - base);
                                   const isSettlingThis = isSettlingBookingId === b.id;
 
                                   return (
@@ -5163,7 +5163,7 @@ function AdminPage() {
 
                                       {/* Actions */}
                                       <td className="py-4 px-5 text-right">
-                                        <div className="flex items-center justify-end gap-1.5">
+                                        <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-[150px]">
                                           {balanceDue > 0 ? (
                                             <>
                                               <button
@@ -6271,7 +6271,7 @@ function AdminPage() {
                     {staffTab !== "EMP" && (
                     <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-md shadow-slate-100/30 premium-card">
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm text-slate-700 min-w-[750px]">
+                        <table className="admin-table w-full text-left text-sm text-slate-700 min-w-[750px]">
                           <thead>
                             <tr className="border-b border-slate-200/80 bg-[#1e2a5a]/5 text-xs text-[#1e2a5a] uppercase font-bold tracking-wider">
                               <th className="py-4 px-6">Staff details</th>
@@ -6381,7 +6381,7 @@ function AdminPage() {
                                         onClick={() => openDocViewer(c.aadhaar, "Aadhaar Card Document", c.name, "Staff / Nurse Verification")}
                                         className="text-[#c9a24c] font-bold hover:underline flex items-center gap-1 text-[10px] cursor-pointer text-left"
                                       >
-                                        <Eye className="h-2.5 w-2.5" /> Aadhaar Card Verified
+                                        <Eye className="h-2.5 w-2.5" /> Aadhaar Card {c.status === "Verified" ? "Verified" : "Uploaded"}
                                       </button>
                                     ) : <span className="text-slate-300 block text-[10px]">❌ Aadhaar Card</span>}
 
@@ -6391,7 +6391,7 @@ function AdminPage() {
                                         onClick={() => openDocViewer(c.pan, "PAN Card Document", c.name, "Staff / Nurse Verification")}
                                         className="text-[#c9a24c] font-bold hover:underline flex items-center gap-1 text-[10px] cursor-pointer text-left"
                                       >
-                                        <Eye className="h-2.5 w-2.5" /> PAN Card Verified
+                                        <Eye className="h-2.5 w-2.5" /> PAN Card {c.status === "Verified" ? "Verified" : "Uploaded"}
                                       </button>
                                     ) : <span className="text-slate-300 block text-[10px]">❌ PAN Card</span>}
 
@@ -6401,7 +6401,7 @@ function AdminPage() {
                                         onClick={() => openDocViewer(c.certificates, "Nursing / Education Qualification Certificate", c.name, "Staff / Nurse Verification")}
                                         className="text-[#c9a24c] font-bold hover:underline flex items-center gap-1 text-[10px] cursor-pointer text-left"
                                       >
-                                        <Eye className="h-2.5 w-2.5" /> Edu Certificate Verified
+                                        <Eye className="h-2.5 w-2.5" /> Edu Certificate {c.status === "Verified" ? "Verified" : "Uploaded"}
                                       </button>
                                     ) : <span className="text-slate-300 block text-[10px]">❌ Edu Certificate</span>}
 
@@ -6864,7 +6864,7 @@ function AdminPage() {
                       {/* Unified Accounts Table */}
                       <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-md shadow-slate-100/30 premium-card">
                         <div className="overflow-x-auto">
-                          <table className="w-full text-left text-sm text-slate-700 min-w-[850px]">
+                          <table className="admin-table w-full text-left text-sm text-slate-700 min-w-[850px]">
                             <thead>
                               <tr className="border-b border-slate-200/80 bg-[#1e2a5a]/5 text-xs text-[#1e2a5a] uppercase font-bold tracking-wider">
                                 <th className="py-4 px-6">User & Profile</th>
@@ -6936,7 +6936,7 @@ function AdminPage() {
                                             )}
                                           </div>
                                           {acc.email && acc.email !== "N/A" && (
-                                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium truncate max-w-[200px]">
+                                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium truncate max-w-[200px] max-[1365px]:max-w-[160px]">
                                               <Mail className="h-3 w-3 text-slate-400 shrink-0" />
                                               <a href={`mailto:${acc.email}`} className="hover:text-[#c9a24c] hover:underline truncate">
                                                 {acc.email}
@@ -6971,7 +6971,7 @@ function AdminPage() {
                                       </td>
 
                                       <td className="py-4 px-6 text-center">
-                                        <span className="text-xs font-black text-[#1e2a5a] bg-slate-100 px-2 py-1 rounded-lg border border-slate-200">
+                                        <span className="inline-block whitespace-nowrap text-xs font-black text-[#1e2a5a] bg-slate-100 px-2 py-1 rounded-lg border border-slate-200">
                                           {acc.activityCount} {acc.activityLabel}
                                         </span>
                                       </td>
@@ -7359,7 +7359,7 @@ function AdminPage() {
                     {/* Payments Table */}
                     <div className="bg-white border border-slate-200/80 rounded-2xl shadow-md shadow-slate-100/30 overflow-hidden premium-card">
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse text-sm min-w-[750px]">
+                        <table className="admin-table w-full text-left border-collapse text-sm min-w-[750px]">
                           <thead>
                             <tr className="bg-[#1e2a5a]/5 border-b border-slate-200/80 text-[#1e2a5a] text-xs font-bold uppercase tracking-wider">
                               <th className="py-4 px-6">Customer Details</th>
@@ -7660,7 +7660,7 @@ function AdminPage() {
 
                             <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-sm premium-card">
                               <div className="overflow-x-auto">
-                                <table className="w-full text-left text-sm text-slate-700 min-w-[750px]">
+                                <table className="admin-table w-full text-left text-sm text-slate-700 min-w-[750px]">
                                   <thead>
                                     <tr className="border-b border-slate-200/80 bg-[#1e2a5a]/5 text-xs text-[#1e2a5a] uppercase font-black tracking-wider">
                                       <th className="py-4 px-6">Patient Name</th>
@@ -7818,7 +7818,7 @@ function AdminPage() {
 
                             <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-sm premium-card">
                               <div className="overflow-x-auto">
-                                <table className="w-full text-left text-sm text-slate-700">
+                                <table className="admin-table w-full text-left text-sm text-slate-700">
                                   <thead>
                                     <tr className="border-b border-slate-200/80 bg-[#1e2a5a]/5 text-xs text-[#1e2a5a] uppercase font-black tracking-wider">
                                       <th className="py-4 px-6">Staff Member</th>
@@ -10412,7 +10412,7 @@ function AdminPage() {
                       {referralsViewMode === "all-candidates" && (
                         <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-md shadow-slate-100/30 premium-card">
                           <div className="overflow-x-auto">
-                            <table className="w-full text-left text-sm text-slate-700 min-w-[750px]">
+                            <table className="admin-table w-full text-left text-sm text-slate-700 min-w-[750px]">
                               <thead>
                                 <tr className="border-b border-slate-200/80 bg-[#1e2a5a]/5 text-xs text-[#1e2a5a] uppercase font-bold tracking-wider">
                                   <th className="py-4 px-6">Referred Candidate</th>

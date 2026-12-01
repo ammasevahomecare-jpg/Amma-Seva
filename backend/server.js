@@ -5183,7 +5183,8 @@ app.post('/api/booking', bookingLimiter, async (req, res) => {
 })
 
 // GET public payment summary for a booking (used by public Pay Balance page)
-app.get('/api/booking/:id/pay-info', async (req, res) => {
+// Public and booking ids are sequential, so limit how fast one network can walk through them
+app.get('/api/booking/:id/pay-info', rateLimit({ windowMs: 15 * 60 * 1000, max: 60 }), async (req, res) => {
   try {
     const booking = await db.getBookingById(req.params.id)
     if (!booking) {
