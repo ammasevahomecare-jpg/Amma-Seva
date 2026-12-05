@@ -3649,6 +3649,10 @@ app.post('/api/caretaker/register', publicFormLimiter, loginLimiter, async (req,
       return res.status(400).json({ error: emailErr })
     }
   }
+  // Checked before the OTP so that a missing file does not use up the code
+  if (!/^(data:(image\/|application\/pdf)|https:\/\/)/.test(String(policeVerification || ''))) {
+    return res.status(400).json({ error: 'Police Verification Certificate (image or PDF) is required.' })
+  }
   const cleanPhone = String(phone).replace(/\D/g, '').slice(-10)
   const cleanEmail = (email || '').trim().toLowerCase()
 

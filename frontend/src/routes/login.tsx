@@ -264,6 +264,23 @@ function LoginPage() {
             setError("Please enter your City (e.g. Hyderabad).");
             return;
           }
+          const documents: [string, string][] = [
+            ["Passport Photo", profilePhotoFile],
+            ["Aadhaar Card", aadhaarFile],
+            ["PAN Card", panFile],
+            ["Qualification Certificate", certificateFile],
+            ["Police Verification Certificate", policeVerificationFile],
+          ];
+          const missing = documents.filter(([, file]) => !file).map(([label]) => label);
+          if (missing.length) {
+            setError(`Please upload: ${missing.join(", ")}.`);
+            return;
+          }
+          // The server accepts at most 20 MB per request
+          if (documents.reduce((size, [, file]) => size + file.length, 0) > 18 * 1024 * 1024) {
+            setError("The uploaded files are too large together. Please use smaller photos or PDFs (total under 13 MB).");
+            return;
+          }
           if (!agreeTerms) {
             setError("You must agree to the Terms of Service & Care Policies.");
             return;
@@ -1171,7 +1188,7 @@ function LoginPage() {
                       <span className="text-[11px] text-slate-400 font-medium">PDF / Image</span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                       {/* 1: Passport Photo (Official ID Card) */}
                       <div className={`rounded-xl border p-2.5 transition-all flex flex-col justify-between gap-2 ${
                         profilePhotoFile ? "bg-amber-50/60 border-[#c9a24c] ring-1 ring-[#c9a24c]/40" : "bg-white border-slate-200 hover:border-slate-300"
@@ -1196,7 +1213,7 @@ function LoginPage() {
                         </div>
                         <label className="text-[11px] font-bold text-[#1e2a5a] hover:text-[#c9a24c] bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg transition-colors cursor-pointer text-center border border-slate-200 w-full">
                           <span>{profilePhotoFile ? "Change Photo" : "Upload ID Photo"}</span>
-                          <input type="file" accept="image/*" required={!profilePhotoFile} onChange={(e) => handleFileChange(e, setProfilePhotoFile)} className="hidden" />
+                          <input type="file" accept="image/*" onChange={(e) => handleFileChange(e, setProfilePhotoFile)} className="hidden" />
                         </label>
                       </div>
 
@@ -1219,7 +1236,7 @@ function LoginPage() {
                         </div>
                         <label className="text-[11px] font-bold text-[#1e2a5a] hover:text-[#c9a24c] bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg transition-colors cursor-pointer text-center border border-slate-200 w-full">
                           <span>{aadhaarFile ? "Change Aadhaar" : "Upload Aadhaar"}</span>
-                          <input type="file" accept="image/*,application/pdf" required={!aadhaarFile} onChange={(e) => handleFileChange(e, setAadhaarFile)} className="hidden" />
+                          <input type="file" accept="image/*,application/pdf" onChange={(e) => handleFileChange(e, setAadhaarFile)} className="hidden" />
                         </label>
                       </div>
 
@@ -1242,7 +1259,7 @@ function LoginPage() {
                         </div>
                         <label className="text-[11px] font-bold text-[#1e2a5a] hover:text-[#c9a24c] bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg transition-colors cursor-pointer text-center border border-slate-200 w-full">
                           <span>{panFile ? "Change PAN" : "Upload PAN"}</span>
-                          <input type="file" accept="image/*,application/pdf" required={!panFile} onChange={(e) => handleFileChange(e, setPanFile)} className="hidden" />
+                          <input type="file" accept="image/*,application/pdf" onChange={(e) => handleFileChange(e, setPanFile)} className="hidden" />
                         </label>
                       </div>
 
@@ -1265,7 +1282,30 @@ function LoginPage() {
                         </div>
                         <label className="text-[11px] font-bold text-[#1e2a5a] hover:text-[#c9a24c] bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg transition-colors cursor-pointer text-center border border-slate-200 w-full">
                           <span>{certificateFile ? "Change Cert" : "Upload Cert"}</span>
-                          <input type="file" accept="image/*,application/pdf" required={!certificateFile} onChange={(e) => handleFileChange(e, setCertificateFile)} className="hidden" />
+                          <input type="file" accept="image/*,application/pdf" onChange={(e) => handleFileChange(e, setCertificateFile)} className="hidden" />
+                        </label>
+                      </div>
+
+                      {/* 5: Police Verification Certificate */}
+                      <div className={`rounded-xl border p-2.5 transition-all flex flex-col justify-between gap-2 ${
+                        policeVerificationFile ? "bg-emerald-50/60 border-emerald-300 ring-1 ring-emerald-200" : "bg-white border-slate-200 hover:border-slate-300"
+                      }`}>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
+                            policeVerificationFile ? "bg-emerald-100 text-emerald-700" : "bg-indigo-50 text-indigo-700"
+                          }`}>
+                            <ShieldCheck className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-bold text-slate-800 truncate">Police Verification <span className="text-rose-500">*</span></div>
+                            <div className="text-[10px] text-slate-400">
+                              {policeVerificationFile ? <span className="text-emerald-700 font-bold">✓ Attached</span> : "Police certificate"}
+                            </div>
+                          </div>
+                        </div>
+                        <label className="text-[11px] font-bold text-[#1e2a5a] hover:text-[#c9a24c] bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg transition-colors cursor-pointer text-center border border-slate-200 w-full">
+                          <span>{policeVerificationFile ? "Change Certificate" : "Upload Certificate"}</span>
+                          <input type="file" accept="image/*,application/pdf" onChange={(e) => handleFileChange(e, setPoliceVerificationFile)} className="hidden" />
                         </label>
                       </div>
                     </div>
