@@ -264,14 +264,17 @@ function LoginPage() {
             setError("Please enter your City (e.g. Hyderabad).");
             return;
           }
-          const documents: [string, string][] = [
-            ["Passport Photo", profilePhotoFile],
-            ["Aadhaar Card", aadhaarFile],
-            ["PAN Card", panFile],
-            ["Qualification Certificate", certificateFile],
-            ["Police Verification Certificate", policeVerificationFile],
+          const isNurse = staffCategory === "NUR";
+          // [label, file, required]
+          const documents: [string, string, boolean][] = [
+            ["Passport Photo", profilePhotoFile, true],
+            ["Aadhaar Card", aadhaarFile, true],
+            ["PAN Card", panFile, isNurse],
+            ["Qualification Certificate", certificateFile, isNurse],
+            ["Police Verification Certificate", policeVerificationFile, true],
+            ["Experience Certificate", isNurse ? experienceCertificateFile : "", isNurse],
           ];
-          const missing = documents.filter(([, file]) => !file).map(([label]) => label);
+          const missing = documents.filter(([, file, required]) => required && !file).map(([label]) => label);
           if (missing.length) {
             setError(`Please upload: ${missing.join(", ")}.`);
             return;
@@ -395,7 +398,8 @@ function LoginPage() {
             state: stateName,
             city: cityName,
             googleMapLocation,
-            experienceCertificate: experienceCertificateFile,
+            // A nurse certificate picked before switching to "Caregiver" is not sent
+            experienceCertificate: staffCategory === "NUR" ? experienceCertificateFile : "",
             policeVerification: policeVerificationFile,
             additionalCertificates: additionalCertificatesFile,
             referredBy: referredBy.trim().toUpperCase(),
@@ -1251,7 +1255,7 @@ function LoginPage() {
                             <FileText className="h-4 w-4" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[11px] font-bold text-slate-800 truncate">PAN Card <span className="text-rose-500">*</span></div>
+                            <div className="text-[11px] font-bold text-slate-800 truncate">PAN Card {staffCategory === "NUR" ? <span className="text-rose-500">*</span> : <span className="font-medium text-slate-400">(Optional)</span>}</div>
                             <div className="text-[10px] text-slate-400">
                               {panFile ? <span className="text-emerald-700 font-bold">✓ Attached</span> : "Tax / Payout ID"}
                             </div>
@@ -1274,7 +1278,7 @@ function LoginPage() {
                             <Award className="h-4 w-4" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[11px] font-bold text-slate-800 truncate">Qualification <span className="text-rose-500">*</span></div>
+                            <div className="text-[11px] font-bold text-slate-800 truncate">Qualification {staffCategory === "NUR" ? <span className="text-rose-500">*</span> : <span className="font-medium text-slate-400">(Optional)</span>}</div>
                             <div className="text-[10px] text-slate-400">
                               {certificateFile ? <span className="text-emerald-700 font-bold">✓ Attached</span> : "Nursing / Cert"}
                             </div>
@@ -1308,6 +1312,31 @@ function LoginPage() {
                           <input type="file" accept="image/*,application/pdf" onChange={(e) => handleFileChange(e, setPoliceVerificationFile)} className="hidden" />
                         </label>
                       </div>
+
+                      {/* 6: Experience Certificate (nurses) */}
+                      {staffCategory === "NUR" && (
+                        <div className={`rounded-xl border p-2.5 transition-all flex flex-col justify-between gap-2 ${
+                          experienceCertificateFile ? "bg-emerald-50/60 border-emerald-300 ring-1 ring-emerald-200" : "bg-white border-slate-200 hover:border-slate-300"
+                        }`}>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
+                              experienceCertificateFile ? "bg-emerald-100 text-emerald-700" : "bg-rose-50 text-rose-700"
+                            }`}>
+                              <Briefcase className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-800 truncate">Experience <span className="text-rose-500">*</span></div>
+                              <div className="text-[10px] text-slate-400">
+                                {experienceCertificateFile ? <span className="text-emerald-700 font-bold">✓ Attached</span> : "Experience certificate"}
+                              </div>
+                            </div>
+                          </div>
+                          <label className="text-[11px] font-bold text-[#1e2a5a] hover:text-[#c9a24c] bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg transition-colors cursor-pointer text-center border border-slate-200 w-full">
+                            <span>{experienceCertificateFile ? "Change Certificate" : "Upload Certificate"}</span>
+                            <input type="file" accept="image/*,application/pdf" onChange={(e) => handleFileChange(e, setExperienceCertificateFile)} className="hidden" />
+                          </label>
+                        </div>
+                      )}
                     </div>
                   </div>
 

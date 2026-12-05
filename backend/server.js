@@ -3650,8 +3650,12 @@ app.post('/api/caretaker/register', publicFormLimiter, loginLimiter, async (req,
     }
   }
   // Checked before the OTP so that a missing file does not use up the code
-  if (!/^(data:(image\/|application\/pdf)|https:\/\/)/.test(String(policeVerification || ''))) {
+  const isDocument = (file) => /^(data:(image\/|application\/pdf)|https:\/\/)/.test(String(file || ''))
+  if (!isDocument(policeVerification)) {
     return res.status(400).json({ error: 'Police Verification Certificate (image or PDF) is required.' })
+  }
+  if (staffCategory !== 'CGV' && !isDocument(experienceCertificate)) {
+    return res.status(400).json({ error: 'Experience Certificate (image or PDF) is required for nurses.' })
   }
   const cleanPhone = String(phone).replace(/\D/g, '').slice(-10)
   const cleanEmail = (email || '').trim().toLowerCase()
