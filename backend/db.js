@@ -871,7 +871,7 @@ const readJSONDb = async () => {
       }
 
       // 3. Employee ID (Sequential 001, 002, 003...)
-      if (!c.employeeId) {
+      if (!c.employeeId && isApprovedStaffStatus(c.status)) {
         if (c.staffCategory === 'NUR') {
           while (nurIds.some(id => id.replace(/\s+/g, '').endsWith(`26-${String(nurCount).padStart(3, '0')}`))) {
             nurCount++
@@ -906,7 +906,7 @@ const readJSONDb = async () => {
         m.designation = 'MTP'
         dbChanged = true
       }
-      if (!m.employeeId) {
+      if (!m.employeeId && isApprovedStaffStatus(m.status)) {
         while (mtpIds.some(id => id.replace(/\s+/g, '').endsWith(`26-${String(mtpCount).padStart(3, '0')}`))) {
           mtpCount++
         }
@@ -1019,6 +1019,10 @@ export const isMTPService = (service, isMtpFlag) => {
          s.includes('task helper') ||
          s.includes('task force')
 }
+
+// An Employee ID / ID card exists only for staff the admin has approved
+export const isApprovedStaffStatus = (status) =>
+  ['verified', 'approved', 'active'].includes(String(status || '').trim().toLowerCase())
 
 // Helper to generate next sequential Employee ID: AS - [CATEGORY] - 26-[NUM]
 export const generateNextStaffEmployeeId = (category = 'CGV', existingIds = []) => {
@@ -2560,8 +2564,11 @@ export const db = {
       experienceDetails = '', workingLocations = '', availableTimings = '',
       state = '', city = '', googleMapLocation = '',
       experienceCertificate = '', policeVerification = '', additionalCertificates = '',
-      referredBy = ''
+      referredBy = '',
+      status: inputStatus
     } = caregiverData
+    // Public forms never pass a status; only the admin "Issue ID Card" screen does
+    const status = inputStatus || 'Pending'
 
     // Infer staffCategory if not explicitly specified
     let staffCategory = inputCategory === 'NUR' || inputCategory === 'CGV' ? inputCategory : null
@@ -2610,11 +2617,11 @@ export const db = {
     if (useMySQL) {
       const [idRows] = await pool.query('SELECT employeeId FROM caregivers WHERE employeeId IS NOT NULL')
       const existingIds = (idRows || []).map(r => r.employeeId)
-      const employeeId = inputEmployeeId || generateNextStaffEmployeeId(staffCategory, existingIds)
+      const employeeId = isApprovedStaffStatus(status) ? (inputEmployeeId || generateNextStaffEmployeeId(staffCategory, existingIds)) : null
 
       const [result] = await pool.query(
-        'INSERT INTO caregivers (name, phone, email, specialty, experience, password, joinedAt, aadhaar, pan, certificates, profilePhoto, experienceDetails, workingLocations, availableTimings, state, city, googleMapLocation, experienceCertificate, policeVerification, additionalCertificates, staffCategory, designation, employeeId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [name, phone, email, specialty, experience, dummyPassword, joinedAt, aadhaar, pan, certificates, profilePhoto, experienceDetails, workingLocations, availableTimings, state, city, googleMapLocation, experienceCertificate, policeVerification, additionalCertificates, staffCategory, designation, employeeId]
+        'INSERT INTO caregivers (name, phone, email, specialty, experience, password, joinedAt, aadhaar, pan, certificates, profilePhoto, experienceDetails, workingLocations, availableTimings, state, city, googleMapLocation, experienceCertificate, policeVerification, additionalCertificates, staffCategory, designation, employeeId, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [name, phone, email, specialty, experience, dummyPassword, joinedAt, aadhaar, pan, certificates, profilePhoto, experienceDetails, workingLocations, availableTimings, state, city, googleMapLocation, experienceCertificate, policeVerification, additionalCertificates, staffCategory, designation, employeeId, status]
       )
       const candidateId = result.insertId
       if (cleanReferredBy) {
@@ -2652,11 +2659,11 @@ export const db = {
           console.error('Failed to insert MySQL referral row:', err)
         }
       }
-      return { id: candidateId, name, phone, email, specialty, experience, status: 'Pending', joinedAt, state, city, googleMapLocation, experienceCertificate, policeVerification, additionalCertificates, uniqueId: code, referCode: code, referralCode: code, referredBy: cleanReferredBy, staffCategory, designation, employeeId }
+      return { id: candidateId, name, phone, email, specialty, experience, status, joinedAt, state, city, googleMapLocation, experienceCertificate, policeVerification, additionalCertificates, uniqueId: code, referCode: code, referralCode: code, referredBy: cleanReferredBy, staffCategory, designation, employeeId }
     } else {
       const data = await readJSONDb()
       const existingIds = (data.caregivers || []).map(c => c.employeeId).filter(Boolean)
-      const employeeId = inputEmployeeId || generateNextStaffEmployeeId(staffCategory, existingIds)
+      const employeeId = isApprovedStaffStatus(status) ? (inputEmployeeId || generateNextStaffEmployeeId(staffCategory, existingIds)) : null
 
       const newCaregiver = {
         id: data.caregivers.length > 0 ? Math.max(...data.caregivers.map(c => c.id)) + 1 : 1,
@@ -2669,7 +2676,7 @@ export const db = {
         designation,
         employeeId,
         password: dummyPassword,
-        status: 'Pending',
+        status,
         joinedAt,
         aadhaar,
         pan,
@@ -3080,6 +3087,7 @@ export const db = {
   updateCaregiverStatus: async (id, status) => {
     if (useMySQL) {
       const [result] = await pool.query('UPDATE caregivers SET status = ? WHERE id = ?', [status, id])
+      if (isApprovedStaffStatus(status)) await db.issueEmployeeId('caregivers', id)
       try {
         await pool.query('UPDATE referrals SET status = ? WHERE candidate_id = ?', [status, id])
       } catch (e) {
@@ -3104,10 +3112,39 @@ export const db = {
       }
       if (updated) {
         await writeJSONDb(data)
+        if (isApprovedStaffStatus(status)) await db.issueEmployeeId('caregivers', id)
         return true
       }
       return false
     }
+  },
+
+  // Returns the staff member's Employee ID, creating it if needed. '' until the admin approves.
+  issueEmployeeId: async (source, id) => {
+    const table = source === 'mtps' ? 'mtps' : 'caregivers'
+    const categoryOf = (row) => {
+      if (table === 'mtps') return 'MTP'
+      if (row.staffCategory === 'NUR' || row.staffCategory === 'CGV') return row.staffCategory
+      return String(row.specialty || '').toLowerCase().includes('nurse') ? 'NUR' : 'CGV'
+    }
+    if (useMySQL) {
+      const [rows] = await pool.query(`SELECT * FROM ${table} WHERE id = ?`, [Number(id)])
+      const row = rows[0]
+      if (!row || !isApprovedStaffStatus(row.status)) return ''
+      if (row.employeeId) return row.employeeId
+      const [idRows] = await pool.query(`SELECT employeeId FROM ${table} WHERE employeeId IS NOT NULL`)
+      const employeeId = generateNextStaffEmployeeId(categoryOf(row), idRows.map(r => r.employeeId))
+      await pool.query(`UPDATE ${table} SET employeeId = ? WHERE id = ?`, [employeeId, Number(id)])
+      return employeeId
+    }
+    const data = await readJSONDb()
+    const list = data[table] || []
+    const row = list.find(r => r.id === Number(id))
+    if (!row || !isApprovedStaffStatus(row.status)) return ''
+    if (row.employeeId) return row.employeeId
+    row.employeeId = generateNextStaffEmployeeId(categoryOf(row), list.map(r => r.employeeId).filter(Boolean))
+    await writeJSONDb(data)
+    return row.employeeId
   },
 
   deleteCaregiver: async (id) => {
@@ -3855,7 +3892,7 @@ export const db = {
       } catch (err) {
         console.warn('[MTP ID generation fallback]:', err.message)
       }
-      const employeeId = mtpData.employeeId || generateNextStaffEmployeeId('MTP', existingIds)
+      const employeeId = isApprovedStaffStatus(status) ? (mtpData.employeeId || generateNextStaffEmployeeId('MTP', existingIds)) : null
 
       const [result] = await pool.query(
         `INSERT INTO mtps (name, phone, email, gender, age, state, city, locality, roles, availability, vehicle, drivingLicense, experience, skillsSummary, aadhaar, emergencyContact, profilePhoto, aadhaarDoc, panDoc, drivingLicenseDoc, tenthCertificateDoc, policeVerificationDoc, status, adminNotes, staffCategory, designation, employeeId, createdAt)
@@ -3867,7 +3904,7 @@ export const db = {
       const data = await readJSONDb()
       if (!data.mtps) data.mtps = []
       const existingIds = data.mtps.map(m => m.employeeId).filter(Boolean)
-      const employeeId = mtpData.employeeId || generateNextStaffEmployeeId('MTP', existingIds)
+      const employeeId = isApprovedStaffStatus(status) ? (mtpData.employeeId || generateNextStaffEmployeeId('MTP', existingIds)) : null
 
       const newMTP = {
         id: data.mtps.length > 0 ? Math.max(...data.mtps.map(m => m.id)) + 1 : 1,
@@ -3913,6 +3950,7 @@ export const db = {
       } else {
         await pool.query('UPDATE mtps SET status = ? WHERE id = ?', [status, Number(id)])
       }
+      if (isApprovedStaffStatus(status)) await db.issueEmployeeId('mtps', id)
       const [rows] = await pool.query('SELECT * FROM mtps WHERE id = ?', [Number(id)])
       return rows[0] || null
     } else {
@@ -3925,6 +3963,7 @@ export const db = {
         data.mtps[index].adminNotes = adminNotes
       }
       await writeJSONDb(data)
+      if (isApprovedStaffStatus(status)) data.mtps[index].employeeId = await db.issueEmployeeId('mtps', id)
       return data.mtps[index]
     }
   },
@@ -4927,7 +4966,7 @@ export const db = {
         const [mtpRows] = await pool.query('SELECT * FROM mtps ORDER BY id ASC')
         const existingMtpIds = (mtpRows || []).map(m => m.employeeId).filter(Boolean)
 
-        for (const m of (mtpRows || [])) {
+        for (const m of (mtpRows || []).filter(r => isApprovedStaffStatus(r.status))) {
           let assignedEmpId = m.employeeId
           if (!assignedEmpId) {
             assignedEmpId = generateNextStaffEmployeeId('MTP', existingMtpIds)
@@ -4962,7 +5001,7 @@ export const db = {
         const [cgvRows] = await pool.query('SELECT * FROM caregivers ORDER BY id ASC')
         const existingCgvIds = (cgvRows || []).map(c => c.employeeId).filter(Boolean)
 
-        for (const c of (cgvRows || [])) {
+        for (const c of (cgvRows || []).filter(r => isApprovedStaffStatus(r.status))) {
           const isNurse = (c.staffCategory === 'NUR') || 
                           (c.employeeId && c.employeeId.includes('NUR')) || 
                           /nurse|nursing|icu|gnm|clinical|sister|dr\./i.test(c.specialty || '') ||
@@ -5040,7 +5079,7 @@ export const db = {
     // 2. MTPs
     if (Array.isArray(data.mtps)) {
       const existingMtpIds = data.mtps.map(m => m.employeeId).filter(Boolean)
-      data.mtps.forEach(m => {
+      data.mtps.filter(r => isApprovedStaffStatus(r.status)).forEach(m => {
         let assignedEmpId = m.employeeId
         if (!assignedEmpId) {
           assignedEmpId = generateNextStaffEmployeeId('MTP', existingMtpIds)
@@ -5072,7 +5111,7 @@ export const db = {
     // 3. Caregivers & Registered Nurses
     if (Array.isArray(data.caregivers)) {
       const existingCgvIds = data.caregivers.map(c => c.employeeId).filter(Boolean)
-      data.caregivers.forEach(c => {
+      data.caregivers.filter(r => isApprovedStaffStatus(r.status)).forEach(c => {
         const isNurse = (c.staffCategory === 'NUR') || 
                         (c.employeeId && c.employeeId.includes('NUR')) || 
                         /nurse|nursing|icu|gnm|clinical|sister|dr\./i.test(c.specialty || '') ||
@@ -5271,6 +5310,10 @@ export const db = {
         }
       }
     } catch (e) {}
+
+    if (isApprovedStaffStatus(updateData.status) && !src.startsWith('emp')) {
+      await db.issueEmployeeId(src.startsWith('mtp') ? 'mtps' : 'caregivers', numId)
+    }
 
     return updatedRecord || updateData
   },

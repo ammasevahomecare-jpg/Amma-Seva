@@ -1769,7 +1769,7 @@ function AdminPage() {
 
       // Ensure all MTPs are seamlessly included in ID cards
       if (Array.isArray(mtpsRes)) {
-        mtpsRes.forEach((m: any) => {
+        mtpsRes.filter((m: any) => ["Verified", "Approved", "Active"].includes(m.status)).forEach((m: any) => {
           const key = `mtps_${m.id}`;
           if (!existingCardKeys.has(key)) {
             existingCardKeys.add(key);
@@ -1798,7 +1798,7 @@ function AdminPage() {
 
       // Ensure all Caregivers & Nurses are seamlessly included in ID cards
       if (Array.isArray(caregiversRes)) {
-        caregiversRes.forEach((c: any) => {
+        caregiversRes.filter((c: any) => ["Verified", "Approved", "Active"].includes(c.status)).forEach((c: any) => {
           const key = `caregivers_${c.id}`;
           if (!existingCardKeys.has(key)) {
             existingCardKeys.add(key);
@@ -6464,42 +6464,44 @@ function AdminPage() {
                                         <XCircle className="h-4 w-4" />
                                       </button>
                                     )}
-                                    <button
-                                      onClick={() => {
-                                        const isNurse = (c.staffCategory === "NUR") ||
-                                          (c.employeeId && c.employeeId.includes("NUR")) ||
-                                          /nurse|nursing|icu|gnm|clinical|sister|dr\./i.test(c.specialty || "") ||
-                                          /nurse|sister|dr\./i.test(c.name || "") ||
-                                          /nurse/i.test(c.designation || "");
-                                        const cat = isNurse ? "NUR" : "CGV";
-                                        const catLabel = isNurse ? "Registered Nurse" : "Caregiver";
-                                        const desig = isNurse ? "Nurse" : "Caregiver";
-                                        const matchingCard = idCards.find(card => card.source === "caregivers" && card.originalId === c.id) || {
-                                          id: `cgv_${c.id}`,
-                                          originalId: c.id,
-                                          type: "caregiver" as const,
-                                          source: "caregivers" as const,
-                                          staffCategory: cat as "NUR" | "CGV",
-                                          categoryLabel: catLabel,
-                                          employeeId: c.employeeId || `AS - ${cat} - 26-${String(c.id).padStart(3, "0")}`,
-                                          name: c.name,
-                                          phone: c.phone || "",
-                                          email: c.email || "",
-                                          designation: c.designation || desig,
-                                          specialty: c.specialty || "",
-                                          profilePhoto: c.profilePhoto || "",
-                                          status: c.status || "Pending",
-                                          joinedAt: c.joinedAt || "2026-01-01T00:00:00.000Z",
-                                          state: c.state || "Telangana",
-                                          city: c.city || "Hyderabad"
-                                        };
-                                        setSelectedCardForView(matchingCard);
-                                      }}
-                                      className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 border border-indigo-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                                      title="View Official Staff ID Card"
-                                    >
-                                      <CreditCard className="h-3.5 w-3.5" />
-                                    </button>
+                                    {["Verified", "Approved", "Active"].includes(c.status) && (
+                                      <button
+                                        onClick={() => {
+                                          const isNurse = (c.staffCategory === "NUR") ||
+                                            (c.employeeId && c.employeeId.includes("NUR")) ||
+                                            /nurse|nursing|icu|gnm|clinical|sister|dr\./i.test(c.specialty || "") ||
+                                            /nurse|sister|dr\./i.test(c.name || "") ||
+                                            /nurse/i.test(c.designation || "");
+                                          const cat = isNurse ? "NUR" : "CGV";
+                                          const catLabel = isNurse ? "Registered Nurse" : "Caregiver";
+                                          const desig = isNurse ? "Nurse" : "Caregiver";
+                                          const matchingCard = idCards.find(card => card.source === "caregivers" && card.originalId === c.id) || {
+                                            id: `cgv_${c.id}`,
+                                            originalId: c.id,
+                                            type: "caregiver" as const,
+                                            source: "caregivers" as const,
+                                            staffCategory: cat as "NUR" | "CGV",
+                                            categoryLabel: catLabel,
+                                            employeeId: c.employeeId || `AS - ${cat} - 26-${String(c.id).padStart(3, "0")}`,
+                                            name: c.name,
+                                            phone: c.phone || "",
+                                            email: c.email || "",
+                                            designation: c.designation || desig,
+                                            specialty: c.specialty || "",
+                                            profilePhoto: c.profilePhoto || "",
+                                            status: c.status || "Pending",
+                                            joinedAt: c.joinedAt || "2026-01-01T00:00:00.000Z",
+                                            state: c.state || "Telangana",
+                                            city: c.city || "Hyderabad"
+                                          };
+                                          setSelectedCardForView(matchingCard);
+                                        }}
+                                        className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 border border-indigo-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                                        title="View Official Staff ID Card"
+                                      >
+                                        <CreditCard className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
                                     <button
                                       onClick={() => openEditModal("caregiver", c)}
                                       className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-[#c9a24c]/15 text-[#c9a24c] border border-slate-200 hover:border-[#c9a24c]/30 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
@@ -8433,35 +8435,37 @@ function AdminPage() {
                                       >
                                         <Eye className="h-3.5 w-3.5" /> Full Details
                                       </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const matchingCard = idCards.find(c => c.source === "mtps" && c.originalId === m.id) || {
-                                            id: `mtp_${m.id}`,
-                                            originalId: m.id,
-                                            type: "mtp" as const,
-                                            source: "mtps" as const,
-                                            staffCategory: "MTP" as const,
-                                            categoryLabel: "MTP Partner",
-                                            employeeId: m.employeeId || `AS - MTP - 26-${String(m.id).padStart(3, "0")}`,
-                                            name: m.name,
-                                            phone: m.phone || "",
-                                            email: m.email || "",
-                                            designation: "MTP",
-                                            specialty: m.roles || "Multi Tasking Professional & Companion Partner",
-                                            profilePhoto: m.profilePhoto || "",
-                                            status: m.status || "Pending",
-                                            joinedAt: m.createdAt || m.joinedAt || "2026-01-01T00:00:00.000Z",
-                                            state: m.state || "Telangana",
-                                            city: m.city || "Hyderabad"
-                                          };
-                                          setSelectedCardForView(matchingCard);
-                                        }}
-                                        className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
-                                        title="View Official MTP ID Card"
-                                      >
-                                        <CreditCard className="h-3.5 w-3.5 text-white" /> ID Card
-                                      </button>
+                                      {["Verified", "Approved", "Active"].includes(m.status) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const matchingCard = idCards.find(c => c.source === "mtps" && c.originalId === m.id) || {
+                                              id: `mtp_${m.id}`,
+                                              originalId: m.id,
+                                              type: "mtp" as const,
+                                              source: "mtps" as const,
+                                              staffCategory: "MTP" as const,
+                                              categoryLabel: "MTP Partner",
+                                              employeeId: m.employeeId || `AS - MTP - 26-${String(m.id).padStart(3, "0")}`,
+                                              name: m.name,
+                                              phone: m.phone || "",
+                                              email: m.email || "",
+                                              designation: "MTP",
+                                              specialty: m.roles || "Multi Tasking Professional & Companion Partner",
+                                              profilePhoto: m.profilePhoto || "",
+                                              status: m.status || "Pending",
+                                              joinedAt: m.createdAt || m.joinedAt || "2026-01-01T00:00:00.000Z",
+                                              state: m.state || "Telangana",
+                                              city: m.city || "Hyderabad"
+                                            };
+                                            setSelectedCardForView(matchingCard);
+                                          }}
+                                          className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
+                                          title="View Official MTP ID Card"
+                                        >
+                                          <CreditCard className="h-3.5 w-3.5 text-white" /> ID Card
+                                        </button>
+                                      )}
 
                                       <div className="flex gap-1.5">
                                         {m.status !== "Verified" && (
@@ -9410,35 +9414,37 @@ function AdminPage() {
                               </div>
 
                               <div className="flex gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const matchingCard = idCards.find(c => c.source === "mtps" && c.originalId === selectedMTPDetail.id) || {
-                                      id: `mtp_${selectedMTPDetail.id}`,
-                                      originalId: selectedMTPDetail.id,
-                                      type: "mtp" as const,
-                                      source: "mtps" as const,
-                                      staffCategory: "MTP" as const,
-                                      categoryLabel: "MTP Partner",
-                                      employeeId: selectedMTPDetail.employeeId || `AS - MTP - 26-${String(selectedMTPDetail.id).padStart(3, "0")}`,
-                                      name: selectedMTPDetail.name,
-                                      phone: selectedMTPDetail.phone || "",
-                                      email: selectedMTPDetail.email || "",
-                                      designation: "MTP",
-                                      specialty: selectedMTPDetail.roles || "Multi Tasking Professional & Companion Partner",
-                                      profilePhoto: selectedMTPDetail.profilePhoto || "",
-                                      status: selectedMTPDetail.status || "Pending",
-                                      joinedAt: selectedMTPDetail.createdAt || "2026-01-01T00:00:00.000Z",
-                                      state: selectedMTPDetail.state || "Telangana",
-                                      city: selectedMTPDetail.city || "Hyderabad"
-                                    };
-                                    setSelectedMTPDetail(null);
-                                    setSelectedCardForView(matchingCard);
-                                  }}
-                                  className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all cursor-pointer shadow-xs flex items-center gap-1.5"
-                                >
-                                  <CreditCard className="h-3.5 w-3.5" /> View ID Card
-                                </button>
+                                {["Verified", "Approved", "Active"].includes(selectedMTPDetail.status) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const matchingCard = idCards.find(c => c.source === "mtps" && c.originalId === selectedMTPDetail.id) || {
+                                        id: `mtp_${selectedMTPDetail.id}`,
+                                        originalId: selectedMTPDetail.id,
+                                        type: "mtp" as const,
+                                        source: "mtps" as const,
+                                        staffCategory: "MTP" as const,
+                                        categoryLabel: "MTP Partner",
+                                        employeeId: selectedMTPDetail.employeeId || `AS - MTP - 26-${String(selectedMTPDetail.id).padStart(3, "0")}`,
+                                        name: selectedMTPDetail.name,
+                                        phone: selectedMTPDetail.phone || "",
+                                        email: selectedMTPDetail.email || "",
+                                        designation: "MTP",
+                                        specialty: selectedMTPDetail.roles || "Multi Tasking Professional & Companion Partner",
+                                        profilePhoto: selectedMTPDetail.profilePhoto || "",
+                                        status: selectedMTPDetail.status || "Pending",
+                                        joinedAt: selectedMTPDetail.createdAt || "2026-01-01T00:00:00.000Z",
+                                        state: selectedMTPDetail.state || "Telangana",
+                                        city: selectedMTPDetail.city || "Hyderabad"
+                                      };
+                                      setSelectedMTPDetail(null);
+                                      setSelectedCardForView(matchingCard);
+                                    }}
+                                    className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all cursor-pointer shadow-xs flex items-center gap-1.5"
+                                  >
+                                    <CreditCard className="h-3.5 w-3.5" /> View ID Card
+                                  </button>
+                                )}
                                 <button
                                   onClick={() => {
                                     handleUpdateMTPStatus(selectedMTPDetail.id, selectedMTPDetail.status, mtpAdminNotes);

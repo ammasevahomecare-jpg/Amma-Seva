@@ -599,7 +599,7 @@ const sendCaregiverRegistrationEmail = async (caregiver) => {
           <!-- Application Summary Table -->
           <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #334155; margin-bottom: 24px; background: #ffffff; border: 1px solid #f1f5f9; border-radius: 12px;">
             <tr style="border-bottom: 1px solid #f1f5f9; background: #fafafa;">
-              <td style="padding: 10px 14px; font-weight: bold; color: #64748b;">Staff ID / Code</td>
+              <td style="padding: 10px 14px; font-weight: bold; color: #64748b;">Referral Code</td>
               <td style="padding: 10px 14px; text-align: right; font-weight: bold; color: #1e2a5a; font-family: monospace;">${code}</td>
             </tr>
             <tr style="border-bottom: 1px solid #f1f5f9;">
@@ -693,7 +693,7 @@ const sendCaregiverApprovalEmail = async (caregiver, status) => {
                 ✅ VERIFIED &amp; ACTIVE
               </div>
               <div style="font-size: 12px; color: #15803d; margin-top: 4px;">
-                Unique Staff Partner ID: <strong style="font-family: monospace; font-size: 14px;">${code}</strong>
+                Employee ID: <strong style="font-family: monospace; font-size: 14px;">${caregiver.employeeId || 'Available in your dashboard'}</strong>
               </div>
             </div>
 
@@ -2694,7 +2694,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
           tenthCertificateDoc: mtp.tenthCertificateDoc,
           policeVerificationDoc: mtp.policeVerificationDoc,
           profilePhoto: mtp.profilePhoto || '',
-          employeeId: mtp.employeeId || `AS - MTP - 26-${String(mtp.id).padStart(3, '0')}`,
+          employeeId: await db.issueEmployeeId('mtps', mtp.id),
           staffCategory: 'MTP',
           designation: 'MTP',
           referCode: `MTP${String(mtp.phone || '').slice(-4)}`,
@@ -2717,7 +2717,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
                     String(caretaker.specialty || '').toLowerCase().includes('nurse')
     const staffCategory = isNurse ? 'Nurse' : 'Caregiver'
     const designation = isNurse ? 'Nurse' : 'Caregiver'
-    const employeeId = caretaker.employeeId || `AS - ${isNurse ? 'NUR' : 'CGV'} - 26-${String(caretaker.id).padStart(3, '0')}`
+    const employeeId = await db.issueEmployeeId('caregivers', caretaker.id)
 
     const token = jwt.sign({ id: caretaker.id, role: 'caretaker', isMtp: false, email: caretaker.email, phone: caretaker.phone }, JWT_SECRET, { expiresIn: '7d' })
     return res.json({
@@ -2849,7 +2849,7 @@ app.get('/api/caretaker/profile', authenticateUser, async (req, res) => {
           tenthCertificateDoc: mtp.tenthCertificateDoc,
           policeVerificationDoc: mtp.policeVerificationDoc,
           profilePhoto: mtp.profilePhoto || '',
-          employeeId: mtp.employeeId || `AS - MTP - 26-${String(mtp.id).padStart(3, '0')}`,
+          employeeId: await db.issueEmployeeId('mtps', mtp.id),
           staffCategory: 'MTP',
           designation: 'MTP',
           reviews: [],
@@ -2885,7 +2885,7 @@ app.get('/api/caretaker/profile', authenticateUser, async (req, res) => {
             tenthCertificateDoc: mtp.tenthCertificateDoc,
             policeVerificationDoc: mtp.policeVerificationDoc,
             profilePhoto: mtp.profilePhoto || '',
-            employeeId: mtp.employeeId || `AS - MTP - 26-${String(mtp.id).padStart(3, '0')}`,
+            employeeId: await db.issueEmployeeId('mtps', mtp.id),
             staffCategory: 'MTP',
             designation: 'MTP',
             reviews: [],
@@ -2901,7 +2901,7 @@ app.get('/api/caretaker/profile', authenticateUser, async (req, res) => {
                     String(caretaker.specialty || '').toLowerCase().includes('nurse')
     const staffCategory = isNurse ? 'Nurse' : 'Caregiver'
     const designation = isNurse ? 'Nurse' : 'Caregiver'
-    const employeeId = caretaker.employeeId || `AS - ${isNurse ? 'NUR' : 'CGV'} - 26-${String(caretaker.id).padStart(3, '0')}`
+    const employeeId = await db.issueEmployeeId('caregivers', caretaker.id)
 
     const reviews = await db.getReviewsForCaregiver(caretaker.name)
     const avgRating = reviews.length > 0 
@@ -3739,8 +3739,7 @@ app.post('/api/caretaker/register', publicFormLimiter, loginLimiter, async (req,
         referCode: newCaregiver.referCode, 
         uniqueId: newCaregiver.uniqueId,
         staffCategory: newCaregiver.staffCategory,
-        designation: newCaregiver.designation,
-        employeeId: newCaregiver.employeeId
+        designation: newCaregiver.designation
       }
     })
   } catch (err) {
@@ -5797,6 +5796,7 @@ app.put('/api/admin/caregiver/:id', authenticateAdmin, async (req, res) => {
       referredBy
     })
     if (updated) {
+      await db.issueEmployeeId('caregivers', req.params.id) // no-op until approved
       res.json({ success: true, message: 'Caregiver details successfully updated.' })
     } else {
       res.status(404).json({ error: 'Caregiver not found.' })

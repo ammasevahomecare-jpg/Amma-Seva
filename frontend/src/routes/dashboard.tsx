@@ -2006,21 +2006,23 @@ function CustomerDashboard() {
                       <span className="text-left flex-1">{caretaker?.isMtp ? "Application & KYC Details" : "Profile Details"}</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setActiveCaregiverTab("idcard")}
-                      className={`w-full py-3 px-4 rounded-2xl text-xs font-bold uppercase tracking-wider flex items-center gap-3 cursor-pointer transition-all ${
-                        activeCaregiverTab === "idcard"
-                          ? "bg-gradient-to-r from-[#091438] to-[#1e2a5a] text-white shadow-md shadow-[#091438]/25 border border-[#c9a24c]/40 ring-2 ring-[#c9a24c]/40"
-                          : "text-slate-600 hover:text-[#1e2a5a] hover:bg-slate-50 border border-transparent hover:border-slate-200/50"
-                      }`}
-                    >
-                      <CreditCard className={`h-4 w-4 shrink-0 ${activeCaregiverTab === "idcard" ? "text-[#c9a24c]" : "text-slate-400"}`} />
-                      <span className="text-left flex-1 font-bold">Official ID Card</span>
-                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-[#c9a24c]/20 text-[#c9a24c]">
-                        BADGE
-                      </span>
-                    </button>
+                    {(caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveCaregiverTab("idcard")}
+                        className={`w-full py-3 px-4 rounded-2xl text-xs font-bold uppercase tracking-wider flex items-center gap-3 cursor-pointer transition-all ${
+                          activeCaregiverTab === "idcard"
+                            ? "bg-gradient-to-r from-[#091438] to-[#1e2a5a] text-white shadow-md shadow-[#091438]/25 border border-[#c9a24c]/40 ring-2 ring-[#c9a24c]/40"
+                            : "text-slate-600 hover:text-[#1e2a5a] hover:bg-slate-50 border border-transparent hover:border-slate-200/50"
+                        }`}
+                      >
+                        <CreditCard className={`h-4 w-4 shrink-0 ${activeCaregiverTab === "idcard" ? "text-[#c9a24c]" : "text-slate-400"}`} />
+                        <span className="text-left flex-1 font-bold">Official ID Card</span>
+                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-[#c9a24c]/20 text-[#c9a24c]">
+                          BADGE
+                        </span>
+                      </button>
+                    )}
 
                     {(caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") && (
                       <button
@@ -3593,7 +3595,7 @@ function CustomerDashboard() {
           )}
 
           {/* OFFICIAL ID CARD BADGE TAB */}
-          {activeCaregiverTab === "idcard" && (
+          {activeCaregiverTab === "idcard" && (caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") && (
             <div className="space-y-8 text-left animate-in fade-in duration-300">
               {/* Top Banner Card */}
               <div className="bg-gradient-to-r from-[#091438] via-[#10235b] to-[#091438] p-6 sm:p-8 rounded-3xl border border-[#c9a24c]/40 shadow-xl text-white relative overflow-hidden">
