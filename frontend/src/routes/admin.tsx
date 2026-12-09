@@ -1780,7 +1780,7 @@ function AdminPage() {
               source: "mtps",
               staffCategory: "MTP",
               categoryLabel: "MTP Partner",
-              employeeId: m.employeeId || `AS - MTP - 26-${String(m.id).padStart(3, "0")}`,
+              employeeId: m.employeeId || `AS/MTP/2026/${String(m.id).padStart(5, "0")}`,
               name: m.name,
               phone: m.phone || "",
               email: m.email || "",
@@ -1803,7 +1803,7 @@ function AdminPage() {
           if (!existingCardKeys.has(key)) {
             existingCardKeys.add(key);
             const isNurse = (c.staffCategory === "NUR") ||
-              (c.employeeId && c.employeeId.includes("NUR")) ||
+              (c.employeeId && /NUR|\/NS\//.test(c.employeeId)) ||
               /nurse|nursing|icu|gnm|clinical|sister|dr\./i.test(c.specialty || "") ||
               /nurse|sister|dr\./i.test(c.name || "") ||
               /nurse/i.test(c.designation || "");
@@ -1817,7 +1817,7 @@ function AdminPage() {
               source: "caregivers",
               staffCategory: cat,
               categoryLabel: catLabel,
-              employeeId: c.employeeId || `AS - ${cat} - 26-${String(c.id).padStart(3, "0")}`,
+              employeeId: c.employeeId || `AS/${cat === "NUR" ? "NS" : "CG"}/2026/${String(c.id).padStart(5, "0")}`,
               name: c.name,
               phone: c.phone || "",
               email: c.email || "",
@@ -3311,7 +3311,7 @@ function AdminPage() {
   // Same nurse detection rule the staff ID cards use
   const isNurseStaff = (c: any) =>
     c?.staffCategory === "NUR" ||
-    (c?.employeeId || "").includes("NUR") ||
+    /NUR|\/NS\//.test(c?.employeeId || "") ||
     /nurse|nursing|icu|gnm|clinical|sister|dr\./i.test(c?.specialty || "") ||
     /nurse|sister|dr\./i.test(c?.name || "") ||
     /nurse/i.test(c?.designation || "");
@@ -6468,7 +6468,7 @@ function AdminPage() {
                                       <button
                                         onClick={() => {
                                           const isNurse = (c.staffCategory === "NUR") ||
-                                            (c.employeeId && c.employeeId.includes("NUR")) ||
+                                            (c.employeeId && /NUR|\/NS\//.test(c.employeeId)) ||
                                             /nurse|nursing|icu|gnm|clinical|sister|dr\./i.test(c.specialty || "") ||
                                             /nurse|sister|dr\./i.test(c.name || "") ||
                                             /nurse/i.test(c.designation || "");
@@ -6482,7 +6482,7 @@ function AdminPage() {
                                             source: "caregivers" as const,
                                             staffCategory: cat as "NUR" | "CGV",
                                             categoryLabel: catLabel,
-                                            employeeId: c.employeeId || `AS - ${cat} - 26-${String(c.id).padStart(3, "0")}`,
+                                            employeeId: c.employeeId || `AS/${cat === "NUR" ? "NS" : "CG"}/2026/${String(c.id).padStart(5, "0")}`,
                                             name: c.name,
                                             phone: c.phone || "",
                                             email: c.email || "",
@@ -8446,7 +8446,7 @@ function AdminPage() {
                                               source: "mtps" as const,
                                               staffCategory: "MTP" as const,
                                               categoryLabel: "MTP Partner",
-                                              employeeId: m.employeeId || `AS - MTP - 26-${String(m.id).padStart(3, "0")}`,
+                                              employeeId: m.employeeId || `AS/MTP/2026/${String(m.id).padStart(5, "0")}`,
                                               name: m.name,
                                               phone: m.phone || "",
                                               email: m.email || "",
@@ -9425,7 +9425,7 @@ function AdminPage() {
                                         source: "mtps" as const,
                                         staffCategory: "MTP" as const,
                                         categoryLabel: "MTP Partner",
-                                        employeeId: selectedMTPDetail.employeeId || `AS - MTP - 26-${String(selectedMTPDetail.id).padStart(3, "0")}`,
+                                        employeeId: selectedMTPDetail.employeeId || `AS/MTP/2026/${String(selectedMTPDetail.id).padStart(5, "0")}`,
                                         name: selectedMTPDetail.name,
                                         phone: selectedMTPDetail.phone || "",
                                         email: selectedMTPDetail.email || "",
@@ -9537,7 +9537,7 @@ function AdminPage() {
                             <span className="text-[10px] font-black uppercase tracking-wider text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200/60">
                               Employees
                             </span>
-                            <span className="text-xs font-mono font-bold text-slate-400">AS - EMP - 26-xxx</span>
+                            <span className="text-xs font-mono font-bold text-slate-400">AS/EMP/2026/xxxxx</span>
                           </div>
                           <div className="mt-2.5 flex items-baseline justify-between">
                             <span className="text-2xl font-black text-slate-900">{countEmp}</span>
@@ -9557,7 +9557,7 @@ function AdminPage() {
                             <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60">
                               MTP Partners
                             </span>
-                            <span className="text-xs font-mono font-bold text-slate-400">AS - MTP - 26-xxx</span>
+                            <span className="text-xs font-mono font-bold text-slate-400">AS/MTP/2026/xxxxx</span>
                           </div>
                           <div className="mt-2.5 flex items-baseline justify-between">
                             <span className="text-2xl font-black text-slate-900">{countMtp}</span>
@@ -9577,7 +9577,7 @@ function AdminPage() {
                             <span className="text-[10px] font-black uppercase tracking-wider text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200/60">
                               Registered Nurses
                             </span>
-                            <span className="text-xs font-mono font-bold text-slate-400">AS - NUR - 26-xxx</span>
+                            <span className="text-xs font-mono font-bold text-slate-400">AS/NS/2026/xxxxx</span>
                           </div>
                           <div className="mt-2.5 flex items-baseline justify-between">
                             <span className="text-2xl font-black text-slate-900">{countNur}</span>
@@ -9597,7 +9597,7 @@ function AdminPage() {
                             <span className="text-[10px] font-black uppercase tracking-wider text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200/60">
                               Care Givers
                             </span>
-                            <span className="text-xs font-mono font-bold text-slate-400">AS - CGV - 26-xxx</span>
+                            <span className="text-xs font-mono font-bold text-slate-400">AS/CG/2026/xxxxx</span>
                           </div>
                           <div className="mt-2.5 flex items-baseline justify-between">
                             <span className="text-2xl font-black text-slate-900">{countCgv}</span>
@@ -9632,7 +9632,7 @@ function AdminPage() {
                                 : "text-slate-600 hover:text-slate-900"
                               }`}
                           >
-                            💼 Employees (AS - EMP - 26-xxx)
+                            💼 Employees (AS/EMP/2026/xxxxx)
                             <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${idCardCategoryTab === "EMP" ? "bg-indigo-700 text-white" : "bg-slate-200/70"}`}>
                               {countEmp}
                             </span>
@@ -9646,7 +9646,7 @@ function AdminPage() {
                                 : "text-slate-600 hover:text-slate-900"
                               }`}
                           >
-                            🚗 MTPs (AS - MTP - 26-xxx)
+                            🚗 MTPs (AS/MTP/2026/xxxxx)
                             <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${idCardCategoryTab === "MTP" ? "bg-amber-700 text-white" : "bg-slate-200/70"}`}>
                               {countMtp}
                             </span>
@@ -9660,7 +9660,7 @@ function AdminPage() {
                                 : "text-slate-600 hover:text-slate-900"
                               }`}
                           >
-                            🩺 Nurses (AS - NUR - 26-xxx)
+                            🩺 Nurses (AS/NS/2026/xxxxx)
                             <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${idCardCategoryTab === "NUR" ? "bg-teal-700 text-white" : "bg-slate-200/70"}`}>
                               {countNur}
                             </span>
@@ -9674,7 +9674,7 @@ function AdminPage() {
                                 : "text-slate-600 hover:text-slate-900"
                               }`}
                           >
-                            🤲 Care Givers (AS - CGV - 26-xxx)
+                            🤲 Care Givers (AS/CG/2026/xxxxx)
                             <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${idCardCategoryTab === "CGV" ? "bg-blue-700 text-white" : "bg-slate-200/70"}`}>
                               {countCgv}
                             </span>
@@ -13063,7 +13063,7 @@ function AdminPage() {
           EMP: {
             title: "Office Employee ID Card",
             subtitle: "Internal Office & Operations Staff",
-            prefix: "AS - EMP - 26-xxx",
+            prefix: "AS/EMP/2026/xxxxx",
             badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
             headerGradient: "from-[#091438] via-[#10235b] to-[#1e2a5a]",
             presets: ["Employee"],
@@ -13073,7 +13073,7 @@ function AdminPage() {
           MTP: {
             title: "MTP Partner ID Card",
             subtitle: "Multi Tasking Professional, Escort & Errands Partner",
-            prefix: "AS - MTP - 26-xxx",
+            prefix: "AS/MTP/2026/xxxxx",
             badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
             headerGradient: "from-[#382309] via-[#5a3810] to-[#091438]",
             presets: ["MTP"],
@@ -13083,7 +13083,7 @@ function AdminPage() {
           NUR: {
             title: "Registered Nurse ID Card",
             subtitle: "Clinical Nursing, GNM & Critical Care Staff",
-            prefix: "AS - NUR - 26-xxx",
+            prefix: "AS/NS/2026/xxxxx",
             badgeClass: "bg-teal-50 text-teal-700 border-teal-200",
             headerGradient: "from-[#093833] via-[#105b51] to-[#091438]",
             presets: ["Nurse"],
@@ -13093,7 +13093,7 @@ function AdminPage() {
           CGV: {
             title: "Caregiver ID Card",
             subtitle: "Bedside Attendant & Patient Support Staff",
-            prefix: "AS - CGV - 26-xxx",
+            prefix: "AS/CG/2026/xxxxx",
             badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
             headerGradient: "from-[#092238] via-[#103a5b] to-[#091438]",
             presets: ["Caregiver"],
@@ -13474,7 +13474,7 @@ function AdminPage() {
                         <span>🩺</span>
                         <span>Registered Nurse</span>
                       </div>
-                      <span className="text-[10px] text-teal-600 block mt-0.5 font-mono">AS - NUR - 26-xxx</span>
+                      <span className="text-[10px] text-teal-600 block mt-0.5 font-mono">AS/NS/2026/xxxxx</span>
                     </button>
 
                     <button
@@ -13489,7 +13489,7 @@ function AdminPage() {
                         <span>🤲</span>
                         <span>Caregiver / Attendant</span>
                       </div>
-                      <span className="text-[10px] text-blue-600 block mt-0.5 font-mono">AS - CGV - 26-xxx</span>
+                      <span className="text-[10px] text-blue-600 block mt-0.5 font-mono">AS/CG/2026/xxxxx</span>
                     </button>
                   </div>
                 </div>

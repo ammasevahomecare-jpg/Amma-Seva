@@ -59,7 +59,7 @@ export function buildVerificationCardData(c: any, designation: string): Verifica
   };
 }
 
-/** "AS - CGV - 26-001" -> "AS/CG/2026/00001" (CG = Caregiver, NS = Nurse, MTP = MTP) */
+/** Shows the staff ID as AS/CG/2026/00001 (CG = Caregiver, NS = Nurse, MTP = MTP). Converts a cached old-format ID. */
 export function formatCardIdNumber(employeeId?: string): string {
   const raw = String(employeeId || "").trim();
   const m = raw.match(/^AS\s*-\s*(NUR|CGV|MTP)\s*-\s*(\d{2,4})\s*-\s*(\d+)$/i);

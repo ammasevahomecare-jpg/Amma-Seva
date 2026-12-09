@@ -2714,7 +2714,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
     }
 
     const isNurse = (caretaker.staffCategory === 'NUR') || 
-                    (caretaker.employeeId && caretaker.employeeId.includes('NUR')) || 
+                    (caretaker.employeeId && /NUR|\/NS\//.test(caretaker.employeeId)) || 
                     String(caretaker.specialty || '').toLowerCase().includes('nurse')
     const staffCategory = isNurse ? 'Nurse' : 'Caregiver'
     const designation = isNurse ? 'Nurse' : 'Caregiver'
@@ -2900,7 +2900,7 @@ app.get('/api/caretaker/profile', authenticateUser, async (req, res) => {
     }
     const { password, ...details } = caretaker
     const isNurse = (caretaker.staffCategory === 'NUR') || 
-                    (caretaker.employeeId && caretaker.employeeId.includes('NUR')) || 
+                    (caretaker.employeeId && /NUR|\/NS\//.test(caretaker.employeeId)) || 
                     String(caretaker.specialty || '').toLowerCase().includes('nurse')
     const staffCategory = isNurse ? 'Nurse' : 'Caregiver'
     const designation = isNurse ? 'Nurse' : 'Caregiver'

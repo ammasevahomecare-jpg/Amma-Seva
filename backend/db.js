@@ -818,6 +818,9 @@ const readJSONDb = async () => {
     dbChanged = true
   }
 
+  // Convert any old-format staff IDs (AS - NUR - 26-002) to the new format (AS/NS/2026/00002)
+  if (migrateLegacyStaffIds(data)) dbChanged = true
+
   // Auto-backfill staffCategory, designation, and persistent sequential employeeId for Caregivers & Nurses
   if (Array.isArray(data.caregivers)) {
     const nurIds = []
@@ -826,8 +829,8 @@ const readJSONDb = async () => {
     // Pass 1: Gather existing employeeIds
     data.caregivers.forEach(c => {
       if (c.employeeId) {
-        if (c.employeeId.includes('NUR')) nurIds.push(c.employeeId)
-        else if (c.employeeId.includes('CGV')) cgvIds.push(c.employeeId)
+        if (/NUR|\/NS\//.test(c.employeeId)) nurIds.push(c.employeeId)
+        else if (/CGV|\/CG\//.test(c.employeeId)) cgvIds.push(c.employeeId)
       }
     })
 
@@ -870,23 +873,9 @@ const readJSONDb = async () => {
         dbChanged = true
       }
 
-      // 3. Employee ID (Sequential 001, 002, 003...)
+      // 3. Employee ID: issued only once the admin has approved the staff member
       if (!c.employeeId && isApprovedStaffStatus(c.status)) {
-        if (c.staffCategory === 'NUR') {
-          while (nurIds.some(id => id.replace(/\s+/g, '').endsWith(`26-${String(nurCount).padStart(3, '0')}`))) {
-            nurCount++
-          }
-          c.employeeId = `AS - NUR - 26-${String(nurCount).padStart(3, '0')}`
-          nurIds.push(c.employeeId)
-          nurCount++
-        } else {
-          while (cgvIds.some(id => id.replace(/\s+/g, '').endsWith(`26-${String(cgvCount).padStart(3, '0')}`))) {
-            cgvCount++
-          }
-          c.employeeId = `AS - CGV - 26-${String(cgvCount).padStart(3, '0')}`
-          cgvIds.push(c.employeeId)
-          cgvCount++
-        }
+        c.employeeId = generateNextStaffEmployeeId(c.staffCategory === 'NUR' ? 'NUR' : 'CGV', data.caregivers.map(x => x.employeeId).filter(Boolean))
         dbChanged = true
       }
     })
@@ -907,12 +896,7 @@ const readJSONDb = async () => {
         dbChanged = true
       }
       if (!m.employeeId && isApprovedStaffStatus(m.status)) {
-        while (mtpIds.some(id => id.replace(/\s+/g, '').endsWith(`26-${String(mtpCount).padStart(3, '0')}`))) {
-          mtpCount++
-        }
-        m.employeeId = `AS - MTP - 26-${String(mtpCount).padStart(3, '0')}`
-        mtpIds.push(m.employeeId)
-        mtpCount++
+        m.employeeId = generateNextStaffEmployeeId('MTP', data.mtps.map(x => x.employeeId).filter(Boolean))
         dbChanged = true
       }
     })
@@ -922,7 +906,7 @@ const readJSONDb = async () => {
   if (Array.isArray(data.caregivers)) {
     data.caregivers.forEach(c => {
       const isNurse = (c.staffCategory === 'NUR') || 
-                      (c.employeeId && c.employeeId.includes('NUR')) || 
+                      (c.employeeId && /NUR|\/NS\//.test(c.employeeId)) || 
                       String(c.specialty || '').toLowerCase().includes('nurse')
       if (isNurse) {
         if (c.staffCategory !== 'NUR') { c.staffCategory = 'NUR'; dbChanged = true; }
@@ -1024,29 +1008,58 @@ export const isMTPService = (service, isMtpFlag) => {
 export const isApprovedStaffStatus = (status) =>
   ['verified', 'approved', 'active'].includes(String(status || '').trim().toLowerCase())
 
-// Helper to generate next sequential Employee ID: AS - [CATEGORY] - 26-[NUM]
+// Staff ID format: AS/CG/2026/00001 (CG = Caregiver, NS = Nurse, MTP = MTP, EMP = Office staff)
+const STAFF_ID_CODE = { NUR: 'NS', CGV: 'CG', MTP: 'MTP', EMP: 'EMP' }
+const STAFF_ID_KEY = { NS: 'NUR', CG: 'CGV', MTP: 'MTP', EMP: 'EMP' }
+
+// Reads both the new "AS/NS/2026/00002" and the old "AS - NUR - 26-002" format
+export const parseStaffEmployeeId = (id) => {
+  const raw = String(id || '').trim()
+  let m = raw.match(/^AS\s*\/\s*(NS|CG|MTP|EMP)\s*\/\s*(\d{4})\s*\/\s*(\d+)$/i)
+  if (m) return { key: STAFF_ID_KEY[m[1].toUpperCase()], year: m[2], n: parseInt(m[3], 10) }
+  m = raw.match(/^AS\s*-\s*(NUR|CGV|MTP|EMP)\s*-\s*(\d{2,4})\s*-\s*(\d+)$/i)
+  if (m) return { key: m[1].toUpperCase(), year: m[2].length === 2 ? `20${m[2]}` : m[2], n: parseInt(m[3], 10) }
+  return null
+}
+
+export const formatStaffEmployeeId = (key, year, n) =>
+  `AS/${STAFF_ID_CODE[key] || key}/${year}/${String(n).padStart(5, '0')}`
+
+// Converts an old-format ID to the new format (anything else is returned unchanged)
+export const toNewStaffEmployeeId = (id) => {
+  const p = parseStaffEmployeeId(id)
+  return p ? formatStaffEmployeeId(p.key, p.year, p.n) : id
+}
+
+const migrateLegacyStaffIds = (data) => {
+  let changed = false
+  for (const list of [data.caregivers, data.mtps, data.employees]) {
+    if (!Array.isArray(list)) continue
+    for (const r of list) {
+      if (!r || !r.employeeId) continue
+      const next = toNewStaffEmployeeId(r.employeeId)
+      if (next !== r.employeeId) {
+        r.employeeId = next
+        changed = true
+      }
+    }
+  }
+  return changed
+}
+
+// Helper to generate next sequential Employee ID: AS/[CODE]/[YEAR]/[00001]
 export const generateNextStaffEmployeeId = (category = 'CGV', existingIds = []) => {
-  const cat = String(category || 'CGV').toUpperCase().trim()
-  const year = '26' // Year 2026
-  const targetPrefix = `AS - ${cat} - ${year}-`
+  const raw = String(category || 'CGV').toUpperCase().trim()
+  const key = STAFF_ID_KEY[raw] || raw
+  const year = String(new Date().getFullYear())
 
   const numbers = (existingIds || [])
-    .filter(id => id && typeof id === 'string')
-    .map(id => {
-      const clean = id.replace(/\s+/g, '')
-      const cleanPrefix = targetPrefix.replace(/\s+/g, '')
-      if (clean.startsWith(cleanPrefix)) {
-        const parts = clean.split('-')
-        const lastPart = parts[parts.length - 1]
-        const n = parseInt(lastPart, 10)
-        return isNaN(n) ? 0 : n
-      }
-      return 0
-    })
-    .filter(n => n > 0)
+    .map(parseStaffEmployeeId)
+    .filter(p => p && p.key === key && p.year === year)
+    .map(p => p.n)
 
   const nextNum = numbers.length > 0 ? Math.max(...numbers) + 1 : 1
-  return `${targetPrefix}${String(nextNum).padStart(3, '0')}`
+  return formatStaffEmployeeId(key, year, nextNum)
 }
 
 const toBookingView = (b) => {
@@ -1700,6 +1713,16 @@ export const db = {
         try {
           await connection.query(`ALTER TABLE mtps ADD COLUMN approvedAt VARCHAR(40)`)
         } catch (e) {}
+
+        for (const idTable of ['caregivers', 'mtps', 'employees']) {
+          try {
+            const [idRows] = await connection.query(`SELECT id, employeeId FROM ${idTable} WHERE employeeId LIKE 'AS - %'`)
+            for (const r of idRows) {
+              const next = toNewStaffEmployeeId(r.employeeId)
+              if (next !== r.employeeId) await connection.query(`UPDATE ${idTable} SET employeeId = ? WHERE id = ?`, [next, r.id])
+            }
+          } catch (e) {}
+        }
 
         // Clean up dummy test data in MySQL
         try {
@@ -4979,7 +5002,7 @@ export const db = {
             source: 'employees',
             staffCategory: 'EMP',
             categoryLabel: 'Office Staff',
-            employeeId: e.employeeId || `AS - EMP - 26-${String(e.id).padStart(3, '0')}`,
+            employeeId: e.employeeId || `AS/EMP/2026/${String(e.id).padStart(5, '0')}`,
             name: e.name,
             phone: e.phone || '',
             email: e.email || '',
@@ -5032,7 +5055,7 @@ export const db = {
 
         for (const c of (cgvRows || []).filter(r => isApprovedStaffStatus(r.status))) {
           const isNurse = (c.staffCategory === 'NUR') || 
-                          (c.employeeId && c.employeeId.includes('NUR')) || 
+                          (c.employeeId && /NUR|\/NS\//.test(c.employeeId)) || 
                           /nurse|nursing|icu|gnm|clinical|sister|dr\./i.test(c.specialty || '') ||
                           /nurse|sister|dr\./i.test(c.name || '') ||
                           /nurse/i.test(c.designation || '')
@@ -5093,7 +5116,7 @@ export const db = {
         source: 'employees',
         staffCategory: 'EMP',
         categoryLabel: 'Office Staff',
-        employeeId: e.employeeId || `AS - EMP - 26-${String(e.id).padStart(3, '0')}`,
+        employeeId: e.employeeId || `AS/EMP/2026/${String(e.id).padStart(5, '0')}`,
         name: e.name,
         phone: e.phone || '',
         email: e.email || '',
@@ -5142,7 +5165,7 @@ export const db = {
       const existingCgvIds = data.caregivers.map(c => c.employeeId).filter(Boolean)
       data.caregivers.filter(r => isApprovedStaffStatus(r.status)).forEach(c => {
         const isNurse = (c.staffCategory === 'NUR') || 
-                        (c.employeeId && c.employeeId.includes('NUR')) || 
+                        (c.employeeId && /NUR|\/NS\//.test(c.employeeId)) || 
                         /nurse|nursing|icu|gnm|clinical|sister|dr\./i.test(c.specialty || '') ||
                         /nurse|sister|dr\./i.test(c.name || '') ||
                         /nurse/i.test(c.designation || '')

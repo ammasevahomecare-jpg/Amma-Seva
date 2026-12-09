@@ -900,7 +900,7 @@ function LoginPage() {
                           <div className="flex items-center justify-between gap-1">
                             <p className="text-xs font-bold text-[#091438]">Registered Nurse</p>
                             <span className="text-[9px] font-mono font-extrabold bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded">
-                              AS - NUR - 26-xxx
+                              AS/NS/2026/xxxxx
                             </span>
                           </div>
                           <p className="text-[10.5px] text-slate-500 mt-0.5 leading-tight">
@@ -936,7 +936,7 @@ function LoginPage() {
                           <div className="flex items-center justify-between gap-1">
                             <p className="text-xs font-bold text-[#091438]">Caregiver / Attendant</p>
                             <span className="text-[9px] font-mono font-extrabold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
-                              AS - CGV - 26-xxx
+                              AS/CG/2026/xxxxx
                             </span>
                           </div>
                           <p className="text-[10.5px] text-slate-500 mt-0.5 leading-tight">

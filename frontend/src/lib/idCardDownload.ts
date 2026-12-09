@@ -55,6 +55,7 @@ export function getCleanIdCardDesignation(staff?: IdCardData | null): "MTP" | "N
   // 2. Nurse (Clinical Homecare Nurse / GNM / ANM / ICU Nurse)
   if (
     empId.includes("NUR") ||
+    empId.includes("/NS/") ||
     cat === "NUR" ||
     cat === "NURSE" ||
     rawType === "nurse" ||
@@ -69,6 +70,7 @@ export function getCleanIdCardDesignation(staff?: IdCardData | null): "MTP" | "N
   // 3. Caregiver (Bedside Attendant, Elder Care, Patient Care Specialist)
   if (
     empId.includes("CGV") ||
+    empId.includes("/CG/") ||
     empId.includes("CAR") ||
     cat === "CGV" ||
     cat === "CARE" ||
