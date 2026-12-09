@@ -5,6 +5,7 @@ import { DocumentViewerModal } from "@/components/DocumentViewerModal";
 import { MonthlyLedgerRegisters } from "@/components/MonthlyLedgerRegisters";
 import { validateName, validatePhone, validateEmail, validateAddress, validateAadhaar, validatePAN, sanitizeIndianPhone, sanitizeName } from "@/lib/validation";
 import { downloadIdCardImage, getCleanIdCardDesignation } from "@/lib/idCardDownload";
+import { buildVerificationCardDataFromCard, downloadVerificationCard, generateVerificationCardBlob } from "@/lib/verificationCardDownload";
 import logoAsset from "@/assets/amma-seva-logo.png";
 import {
   Trash2, RefreshCw, Mail, Phone, MapPin, ClipboardList,
@@ -456,6 +457,14 @@ function AdminPage() {
     joinedAt: string;
     state?: string;
     city?: string;
+    experience?: string | number;
+    approvedAt?: string;
+    docs?: {
+      idProof: "yes" | "no" | "na";
+      education: "yes" | "no" | "na";
+      experience: "yes" | "no" | "na";
+      police: "yes" | "no" | "na";
+    };
   }
 
   const [idCards, setIdCards] = useState<StaffIdCard[]>([]);
@@ -463,6 +472,41 @@ function AdminPage() {
   const [idCardCategoryTab, setIdCardCategoryTab] = useState<"ALL" | "EMP" | "MTP" | "NUR" | "CGV">("ALL");
   const [idCardSearch, setIdCardSearch] = useState("");
   const [selectedCardForView, setSelectedCardForView] = useState<StaffIdCard | null>(null);
+  const [cardPreview, setCardPreview] = useState("");
+  const [cardPreviewError, setCardPreviewError] = useState("");
+  const [printWhenReady, setPrintWhenReady] = useState(false);
+
+  // Nurses, caregivers and MTPs use the Professional Verification Profile card design
+  useEffect(() => {
+    if (!selectedCardForView || selectedCardForView.source === "employees") {
+      setCardPreview("");
+      return;
+    }
+    let cancelled = false;
+    let url = "";
+    setCardPreview("");
+    setCardPreviewError("");
+    generateVerificationCardBlob(buildVerificationCardDataFromCard(selectedCardForView, getCleanIdCardDesignation(selectedCardForView)))
+      .then((blob) => {
+        if (cancelled) return;
+        url = URL.createObjectURL(blob);
+        setCardPreview(url);
+      })
+      .catch(() => {
+        if (!cancelled) setCardPreviewError("Could not prepare the card. Please try again.");
+      });
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [selectedCardForView]);
+
+  useEffect(() => {
+    if (printWhenReady && cardPreview) {
+      setPrintWhenReady(false);
+      setTimeout(() => window.print(), 300);
+    }
+  }, [printWhenReady, cardPreview]);
 
   // Issue New Employee Modal State
   const [isIssueEmployeeModalOpen, setIsIssueEmployeeModalOpen] = useState(false);
@@ -2023,9 +2067,13 @@ function AdminPage() {
 
   const handlePrintIdCard = (card: StaffIdCard) => {
     setSelectedCardForView(card);
-    setTimeout(() => {
-      window.print();
-    }, 400);
+    if (card.source === "employees") {
+      setTimeout(() => {
+        window.print();
+      }, 400);
+    } else {
+      setPrintWhenReady(true);
+    }
   };
 
   // DELETE actions
@@ -12896,6 +12944,29 @@ function AdminPage() {
 
             {/* Modal Body: High Resolution ID Badge Preview */}
             <div className="p-6 bg-slate-100/70 overflow-y-auto flex flex-col items-center">
+              {selectedCardForView.source !== "employees" ? (
+                <>
+                  <div
+                    id="printable-id-card"
+                    className="w-full max-w-[360px] rounded-2xl overflow-hidden shadow-2xl bg-white border border-slate-300/80 shrink-0 min-h-[240px] flex items-center justify-center"
+                  >
+                    {cardPreview ? (
+                      <img src={cardPreview} alt="Amma Seva Professional Verification Profile" className="w-full h-auto block" />
+                    ) : cardPreviewError ? (
+                      <p className="p-6 text-sm font-semibold text-rose-700 text-center">{cardPreviewError}</p>
+                    ) : (
+                      <span className="w-8 h-8 border-2 border-[#1e2a5a] border-t-transparent rounded-full animate-spin"></span>
+                    )}
+                  </div>
+                  <div className="mt-4 text-center max-w-xs">
+                    <span className="text-[11px] font-bold text-slate-500 flex items-center justify-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      Professional Verification Profile • Approved staff
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
               {/* Exact Card Component matching uploaded template */}
               <div
                 id="printable-id-card"
@@ -12995,6 +13066,8 @@ function AdminPage() {
                   Compatible with standard card printers, thermal dye-sublimation, and laser badge holders.
                 </p>
               </div>
+                </>
+              )}
             </div>
 
             {/* Modal Actions */}
@@ -13025,12 +13098,16 @@ function AdminPage() {
                   type="button"
                   onClick={async () => {
                     try {
-                      await downloadIdCardImage({
-                        employeeId: selectedCardForView.employeeId,
-                        name: selectedCardForView.name,
-                        designation: getCleanIdCardDesignation(selectedCardForView),
-                        profilePhoto: selectedCardForView.profilePhoto
-                      });
+                      if (selectedCardForView.source === "employees") {
+                        await downloadIdCardImage({
+                          employeeId: selectedCardForView.employeeId,
+                          name: selectedCardForView.name,
+                          designation: getCleanIdCardDesignation(selectedCardForView),
+                          profilePhoto: selectedCardForView.profilePhoto
+                        });
+                      } else {
+                        await downloadVerificationCard(buildVerificationCardDataFromCard(selectedCardForView, getCleanIdCardDesignation(selectedCardForView)));
+                      }
                     } catch (err) {
                       console.error("ID card download error:", err);
                       alert("Failed to download ID card image. Please try again.");
@@ -13581,6 +13658,20 @@ function AdminPage() {
           }
         }
       `}</style>
+      {selectedCardForView && selectedCardForView.source !== "employees" && (
+        <style>{`
+          @media print {
+            @page { size: 100mm 150mm; margin: 0; }
+            #printable-id-card {
+              width: 100mm !important;
+              height: 150mm !important;
+              max-width: none !important;
+              min-height: 0 !important;
+            }
+            #printable-id-card img { width: 100% !important; height: 100% !important; }
+          }
+        `}</style>
+      )}
 
 
     </div>
