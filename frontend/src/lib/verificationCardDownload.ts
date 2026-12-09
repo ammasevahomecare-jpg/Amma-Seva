@@ -69,20 +69,6 @@ export function formatCardIdNumber(employeeId?: string): string {
   return `AS/${code}/${year}/${m[3].padStart(5, "0")}`;
 }
 
-/** Same card data, built from a row of the admin "Staff ID Cards" list */
-export function buildVerificationCardDataFromCard(card: any, designation: string): VerificationCardData {
-  return {
-    employeeId: card?.employeeId || "",
-    name: card?.name || "",
-    experience: card?.experience,
-    designation,
-    specialty: String(card?.specialty || "").trim(),
-    profilePhoto: card?.profilePhoto || "",
-    approvedAt: card?.approvedAt || "",
-    docs: card?.docs || { idProof: "no", education: "no", experience: "no", police: "no" },
-  };
-}
-
 export function formatExperience(v: string | number | null | undefined): string {
   const raw = String(v ?? "").trim();
   if (!raw) return "—";

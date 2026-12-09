@@ -5,7 +5,8 @@ import { DocumentViewerModal } from "@/components/DocumentViewerModal";
 import { DeleteAccountSection } from "@/components/DeleteAccountSection";
 import { validateName, validatePhone, validateEmail, validateAddress, sanitizeIndianPhone, sanitizeName } from "@/lib/validation";
 import { fetchServices, type Service } from "../lib/services";
-import { getCleanIdCardDesignation } from "@/lib/idCardDownload";
+import { downloadIdCardImage, getCleanIdCardDesignation } from "@/lib/idCardDownload";
+import { IdCardPreview } from "@/components/IdCardPreview";
 import { buildVerificationCardData, downloadVerificationCard, generateVerificationCardBlob } from "@/lib/verificationCardDownload";
 import { 
   Calendar, Clock, MapPin, User, Users, FileText, CheckCircle2, 
@@ -839,9 +840,9 @@ function CustomerDashboard() {
   const [vpPreview, setVpPreview] = useState("");
   const [vpError, setVpError] = useState("");
 
-  // Builds the official ID card (Professional Verification Profile design) when the ID card tab is opened
+  // Builds the "Professional Verification Profile" card image when that tab is opened
   useEffect(() => {
-    if (activeCaregiverTab !== "idcard" || !caretaker) return;
+    if (activeCaregiverTab !== "verification" || !caretaker) return;
     let cancelled = false;
     let url = "";
     setVpError("");
@@ -2046,6 +2047,21 @@ function CustomerDashboard() {
                         <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-[#c9a24c]/20 text-[#c9a24c]">
                           BADGE
                         </span>
+                      </button>
+                    )}
+
+                    {(caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveCaregiverTab("verification")}
+                        className={`w-full py-3 px-4 rounded-2xl text-xs font-bold uppercase tracking-wider flex items-center gap-3 cursor-pointer transition-all ${
+                          activeCaregiverTab === "verification"
+                            ? "bg-[#1e2a5a] text-white shadow-md shadow-[#1e2a5a]/20"
+                            : "text-slate-500 hover:text-[#1e2a5a] hover:bg-slate-50 border border-transparent hover:border-slate-200/50"
+                        }`}
+                      >
+                        <ShieldCheck className="h-4 w-4 shrink-0" />
+                        <span className="text-left flex-1">Verification Profile</span>
                       </button>
                     )}
 
@@ -3621,6 +3637,50 @@ function CustomerDashboard() {
             </div>
           )}
 
+          {/* PROFESSIONAL VERIFICATION PROFILE TAB */}
+          {activeCaregiverTab === "verification" && (caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") && (
+            <div className="space-y-6 text-left animate-in fade-in duration-300">
+              <div className="bg-gradient-to-r from-[#091438] via-[#10235b] to-[#091438] p-6 sm:p-8 rounded-3xl border border-[#c9a24c]/40 shadow-xl text-white">
+                <h2 className="text-2xl sm:text-3xl font-extrabold font-display">Professional Verification Profile</h2>
+                <p className="text-xs sm:text-sm text-slate-300 mt-2 max-w-2xl leading-relaxed">
+                  Your approved Amma Seva verification card. Share it with patients and families so they can see your documents were verified.
+                </p>
+              </div>
+
+              <div className="flex flex-col items-center gap-5">
+                <div className="w-full max-w-[420px] rounded-3xl border border-slate-200 bg-white shadow-xl overflow-hidden min-h-[200px] flex items-center justify-center">
+                  {vpPreview ? (
+                    <img src={vpPreview} alt="Amma Seva Professional Verification Profile" className="w-full h-auto block" />
+                  ) : vpError ? (
+                    <p className="p-6 text-sm font-semibold text-rose-700 text-center">{vpError}</p>
+                  ) : (
+                    <span className="w-8 h-8 border-2 border-[#1e2a5a] border-t-transparent rounded-full animate-spin"></span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!vpPreview}
+                  onClick={async () => {
+                    try {
+                      await downloadVerificationCard(buildVerificationCardData(caretaker, getCleanIdCardDesignation(caretaker)));
+                    } catch (err) {
+                      console.error("Failed to download verification card:", err);
+                      alert("Failed to download the card. Please try again.");
+                    }
+                  }}
+                  className="px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold text-sm flex items-center gap-2 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download Verification Card (PNG)</span>
+                </button>
+                <p className="text-[11px] text-slate-500 text-center max-w-sm">
+                  A document that was not uploaded shows dashes (- - -). Update your documents from Profile Details.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* OFFICIAL ID CARD BADGE TAB */}
           {activeCaregiverTab === "idcard" && (caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") && (
             <div className="space-y-8 text-left animate-in fade-in duration-300">
@@ -3638,7 +3698,7 @@ function CustomerDashboard() {
                       </span>
                       <span className="text-[11px] font-bold text-emerald-300 bg-emerald-500/20 px-2.5 py-1 rounded-md border border-emerald-500/30 flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                        Approved by Amma Seva
+                        CR80 Standard Verified
                       </span>
                     </div>
                     <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-display">
@@ -3655,14 +3715,20 @@ function CustomerDashboard() {
                       type="button"
                       onClick={async () => {
                         try {
-                          await downloadVerificationCard(buildVerificationCardData(caretaker, getCleanIdCardDesignation(caretaker)));
+                          await downloadIdCardImage({
+                            employeeId: caretaker?.employeeId,
+                            name: caretaker?.name || caretakerName,
+                            designation: resolveOfficialDesignation(caretaker),
+                            profilePhoto: caretaker?.profilePhoto || caretakerProfilePhoto,
+                            verifyToken: caretaker?.verifyToken
+                          });
                         } catch (err) {
                           console.error("Failed to download ID card image:", err);
                           alert("Failed to download ID Card. Please try again.");
                         }
                       }}
                       className="px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs flex items-center gap-2 shadow-lg shadow-emerald-600/30 border border-emerald-400/30 transition-all cursor-pointer hover:scale-102"
-                      title="Download high resolution PNG image"
+                      title="Download 682x1024 high resolution PNG image"
                     >
                       <Download className="w-4 h-4 text-emerald-100" />
                       <span>Download ID Card (PNG)</span>
@@ -3696,28 +3762,25 @@ function CustomerDashboard() {
                 {/* Left / Center Column: Exact Template Card View */}
                 <div className="lg:col-span-6 flex flex-col items-center">
                   <div className="bg-slate-50/80 p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-inner flex flex-col items-center w-full">
-                    {/* The official ID card: Professional Verification Profile design */}
-                    <div
-                      id="printable-id-card"
-                      className="w-full max-w-[360px] rounded-2xl overflow-hidden shadow-2xl bg-white border border-slate-300/80 shrink-0 min-h-[240px] flex items-center justify-center"
-                    >
-                      {vpPreview ? (
-                        <img src={vpPreview} alt="Amma Seva Professional Verification Profile" className="w-full h-auto block" />
-                      ) : vpError ? (
-                        <p className="p-6 text-sm font-semibold text-rose-700 text-center">{vpError}</p>
-                      ) : (
-                        <span className="w-8 h-8 border-2 border-[#1e2a5a] border-t-transparent rounded-full animate-spin"></span>
-                      )}
-                    </div>
+                    {/* The Printable ID Card (rendered image: photo, signature, QR code, VERIFIED tag) */}
+                    <IdCardPreview
+                      data={{
+                        employeeId: caretaker?.employeeId,
+                        name: caretaker?.name || caretakerName,
+                        designation: resolveOfficialDesignation(caretaker),
+                        profilePhoto: caretaker?.profilePhoto || caretakerProfilePhoto,
+                        verifyToken: caretaker?.verifyToken
+                      }}
+                    />
 
                     {/* Card Undertext */}
                     <div className="mt-4 text-center max-w-xs space-y-1">
                       <span className="text-[11px] font-bold text-slate-600 flex items-center justify-center gap-1.5">
                         <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        Amma Seva Professional Verification Card
+                        CR80 Standard PVC Biometric Badge
                       </span>
                       <p className="text-[10px] text-slate-400">
-                        Show this card to patients and families. Carry it during every homecare duty.
+                        Exact 54mm × 85.6mm proportion. Carry during every homecare duty.
                       </p>
                     </div>
                   </div>
@@ -3836,7 +3899,13 @@ function CustomerDashboard() {
                         type="button"
                         onClick={async () => {
                           try {
-                            await downloadVerificationCard(buildVerificationCardData(caretaker, getCleanIdCardDesignation(caretaker)));
+                            await downloadIdCardImage({
+                              employeeId: caretaker?.employeeId,
+                              name: caretaker?.name || caretakerName,
+                              designation: resolveOfficialDesignation(caretaker),
+                              profilePhoto: caretaker?.profilePhoto || caretakerProfilePhoto,
+                              verifyToken: caretaker?.verifyToken
+                            });
                           } catch (err) {
                             console.error("Failed to download ID card image:", err);
                             alert("Failed to download ID Card. Please try again.");
@@ -3845,7 +3914,7 @@ function CustomerDashboard() {
                         className="w-full sm:flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
                       >
                         <Download className="w-4 h-4" />
-                        <span>Download PNG Card (1024x1536)</span>
+                        <span>Download PNG Card (682x1024)</span>
                       </button>
 
                       <button
@@ -3854,7 +3923,7 @@ function CustomerDashboard() {
                         className="w-full sm:w-auto py-3 px-5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
                       >
                         <Printer className="w-4 h-4 text-slate-500" />
-                        <span>Print Card</span>
+                        <span>Print CR80 Badge</span>
                       </button>
                     </div>
                   </div>
@@ -3865,7 +3934,7 @@ function CustomerDashboard() {
               <style>{`
                 @media print {
                   @page {
-                    size: 100mm 150mm;
+                    size: 54mm 85.6mm;
                     margin: 0;
                   }
                   body * {
@@ -3880,8 +3949,6 @@ function CustomerDashboard() {
                     top: 0 !important;
                     width: 100vw !important;
                     height: 100vh !important;
-                    max-width: none !important;
-                    min-height: 0 !important;
                     margin: 0 !important;
                     border: none !important;
                     box-shadow: none !important;

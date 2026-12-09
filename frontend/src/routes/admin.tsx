@@ -5,7 +5,7 @@ import { DocumentViewerModal } from "@/components/DocumentViewerModal";
 import { MonthlyLedgerRegisters } from "@/components/MonthlyLedgerRegisters";
 import { validateName, validatePhone, validateEmail, validateAddress, validateAadhaar, validatePAN, sanitizeIndianPhone, sanitizeName } from "@/lib/validation";
 import { downloadIdCardImage, getCleanIdCardDesignation } from "@/lib/idCardDownload";
-import { buildVerificationCardDataFromCard, downloadVerificationCard, generateVerificationCardBlob } from "@/lib/verificationCardDownload";
+import { IdCardPreview } from "@/components/IdCardPreview";
 import logoAsset from "@/assets/amma-seva-logo.png";
 import {
   Trash2, RefreshCw, Mail, Phone, MapPin, ClipboardList,
@@ -457,14 +457,7 @@ function AdminPage() {
     joinedAt: string;
     state?: string;
     city?: string;
-    experience?: string | number;
-    approvedAt?: string;
-    docs?: {
-      idProof: "yes" | "no" | "na";
-      education: "yes" | "no" | "na";
-      experience: "yes" | "no" | "na";
-      police: "yes" | "no" | "na";
-    };
+    verifyToken?: string;
   }
 
   const [idCards, setIdCards] = useState<StaffIdCard[]>([]);
@@ -472,41 +465,6 @@ function AdminPage() {
   const [idCardCategoryTab, setIdCardCategoryTab] = useState<"ALL" | "EMP" | "MTP" | "NUR" | "CGV">("ALL");
   const [idCardSearch, setIdCardSearch] = useState("");
   const [selectedCardForView, setSelectedCardForView] = useState<StaffIdCard | null>(null);
-  const [cardPreview, setCardPreview] = useState("");
-  const [cardPreviewError, setCardPreviewError] = useState("");
-  const [printWhenReady, setPrintWhenReady] = useState(false);
-
-  // Nurses, caregivers and MTPs use the Professional Verification Profile card design
-  useEffect(() => {
-    if (!selectedCardForView || selectedCardForView.source === "employees") {
-      setCardPreview("");
-      return;
-    }
-    let cancelled = false;
-    let url = "";
-    setCardPreview("");
-    setCardPreviewError("");
-    generateVerificationCardBlob(buildVerificationCardDataFromCard(selectedCardForView, getCleanIdCardDesignation(selectedCardForView)))
-      .then((blob) => {
-        if (cancelled) return;
-        url = URL.createObjectURL(blob);
-        setCardPreview(url);
-      })
-      .catch(() => {
-        if (!cancelled) setCardPreviewError("Could not prepare the card. Please try again.");
-      });
-    return () => {
-      cancelled = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [selectedCardForView]);
-
-  useEffect(() => {
-    if (printWhenReady && cardPreview) {
-      setPrintWhenReady(false);
-      setTimeout(() => window.print(), 300);
-    }
-  }, [printWhenReady, cardPreview]);
 
   // Issue New Employee Modal State
   const [isIssueEmployeeModalOpen, setIsIssueEmployeeModalOpen] = useState(false);
@@ -1600,7 +1558,7 @@ function AdminPage() {
   const [patientSearch, setPatientSearch] = useState("");
   const [patientStartDate, setPatientStartDate] = useState("");
   const [patientEndDate, setPatientEndDate] = useState("");
-  const [userRoleFilter, setUserRoleFilter] = useState<"all" | "customer" | "caregiver" | "mtp">("all");
+  const [userRoleFilter, setUserRoleFilter] = useState<"all" | "customer" | "caregiver" | "nurse" | "mtp">("all");
   const [userStatusFilter, setUserStatusFilter] = useState<string>("All");
   const [userDeleteConfirmModal, setUserDeleteConfirmModal] = useState<{
     isOpen: boolean;
@@ -2067,13 +2025,9 @@ function AdminPage() {
 
   const handlePrintIdCard = (card: StaffIdCard) => {
     setSelectedCardForView(card);
-    if (card.source === "employees") {
-      setTimeout(() => {
-        window.print();
-      }, 400);
-    } else {
-      setPrintWhenReady(true);
-    }
+    setTimeout(() => {
+      window.print();
+    }, 400);
   };
 
   // DELETE actions
@@ -6612,7 +6566,8 @@ function AdminPage() {
                         email: c.email || "N/A",
                         phone: c.phone,
                         role: "caregiver" as const,
-                        roleLabel: `Caregiver (${c.specialty || "Staff"})`,
+                        isNurse: isNurseStaff(c),
+                        roleLabel: `${isNurseStaff(c) ? "Nurse" : "Caregiver"} (${c.specialty || "Staff"})`,
                         status: c.status || "Pending",
                         createdAt: c.joinedAt,
                         uniqueId: getCaregiverReferralCode(c),
@@ -6652,14 +6607,19 @@ function AdminPage() {
 
                   // Counts for filter tabs
                   const customerCount = users.length;
-                  const caregiverCount = caregivers.length;
+                  const nurseCount = caregivers.filter((c) => isNurseStaff(c)).length;
+                  const caregiverCount = caregivers.length - nurseCount;
                   const mtpCount = mtps.length;
                   const totalAccountsCount = allUnifiedAccounts.length;
 
                   // Apply Filters
                   const filteredAccounts = allUnifiedAccounts.filter((acc) => {
                     // Role Filter
-                    if (userRoleFilter !== "all" && acc.role !== userRoleFilter) {
+                    if (userRoleFilter === "nurse") {
+                      if (acc.role !== "caregiver" || !acc.isNurse) return false;
+                    } else if (userRoleFilter === "caregiver") {
+                      if (acc.role !== "caregiver" || acc.isNurse) return false;
+                    } else if (userRoleFilter !== "all" && acc.role !== userRoleFilter) {
                       return false;
                     }
 
@@ -6728,8 +6688,8 @@ function AdminPage() {
                         </div>
                       </div>
 
-                      {/* 4 Summary Stats Cards */}
-                      <div className="grid gap-4 grid-cols-2 md:grid-cols-4">
+                      {/* Summary Stats Cards */}
+                      <div className="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
                         <div
                           onClick={() => setUserRoleFilter("all")}
                           className={`p-4 rounded-2xl border transition-all cursor-pointer ${userRoleFilter === "all"
@@ -6789,7 +6749,28 @@ function AdminPage() {
                             {caregiverCount}
                           </span>
                           <span className={`text-[10px] font-semibold block mt-0.5 ${userRoleFilter === "caregiver" ? "text-emerald-100" : "text-slate-500"}`}>
-                            Nurses & Attendants
+                            Caregivers & Attendants
+                          </span>
+                        </div>
+
+                        <div
+                          onClick={() => setUserRoleFilter("nurse")}
+                          className={`p-4 rounded-2xl border transition-all cursor-pointer ${userRoleFilter === "nurse"
+                              ? "bg-gradient-to-br from-teal-700 to-teal-900 text-white border-teal-700 shadow-md shadow-teal-700/20"
+                              : "bg-white border-slate-200/80 hover:border-teal-300 text-slate-800 hover:shadow-xs"
+                            }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className={`text-[10px] font-extrabold uppercase tracking-wider ${userRoleFilter === "nurse" ? "text-teal-100" : "text-teal-600"}`}>
+                              Nurses
+                            </span>
+                            <BadgeCheck className={`h-4 w-4 ${userRoleFilter === "nurse" ? "text-teal-200" : "text-teal-500"}`} />
+                          </div>
+                          <span className="text-2xl font-black font-display mt-2 block tracking-tight">
+                            {nurseCount}
+                          </span>
+                          <span className={`text-[10px] font-semibold block mt-0.5 ${userRoleFilter === "nurse" ? "text-teal-100" : "text-slate-500"}`}>
+                            Registered Nurse Candidates
                           </span>
                         </div>
 
@@ -6824,6 +6805,7 @@ function AdminPage() {
                             { id: "all", label: "All Accounts", count: totalAccountsCount },
                             { id: "customer", label: "Patients / Customers", count: customerCount },
                             { id: "caregiver", label: "Caregivers & Staff", count: caregiverCount },
+                            { id: "nurse", label: "Nurses", count: nurseCount },
                             { id: "mtp", label: "MTP Partners", count: mtpCount },
                           ].map((pill) => (
                             <button
@@ -7002,7 +6984,7 @@ function AdminPage() {
                                               "bg-amber-50 text-amber-700 border-amber-200/70"
                                           }`}>
                                           {isCustomer && "💙 Patient"}
-                                          {isCaregiver && "🩺 Caregiver"}
+                                          {isCaregiver && (acc.isNurse ? "🩺 Nurse" : "🩺 Caregiver")}
                                           {isMtp && "🚗 MTP Partner"}
                                         </span>
                                       </td>
@@ -12944,117 +12926,16 @@ function AdminPage() {
 
             {/* Modal Body: High Resolution ID Badge Preview */}
             <div className="p-6 bg-slate-100/70 overflow-y-auto flex flex-col items-center">
-              {selectedCardForView.source !== "employees" ? (
-                <>
-                  <div
-                    id="printable-id-card"
-                    className="w-full max-w-[360px] rounded-2xl overflow-hidden shadow-2xl bg-white border border-slate-300/80 shrink-0 min-h-[240px] flex items-center justify-center"
-                  >
-                    {cardPreview ? (
-                      <img src={cardPreview} alt="Amma Seva Professional Verification Profile" className="w-full h-auto block" />
-                    ) : cardPreviewError ? (
-                      <p className="p-6 text-sm font-semibold text-rose-700 text-center">{cardPreviewError}</p>
-                    ) : (
-                      <span className="w-8 h-8 border-2 border-[#1e2a5a] border-t-transparent rounded-full animate-spin"></span>
-                    )}
-                  </div>
-                  <div className="mt-4 text-center max-w-xs">
-                    <span className="text-[11px] font-bold text-slate-500 flex items-center justify-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      Professional Verification Profile • Approved staff
-                    </span>
-                  </div>
-                </>
-              ) : (
-                <>
-              {/* Exact Card Component matching uploaded template */}
-              <div
-                id="printable-id-card"
-                className="relative rounded-3xl overflow-hidden shadow-2xl bg-white select-none border border-slate-300/80 shrink-0"
-                style={{
-                  width: "340px",
-                  height: "510.6px",
-                  aspectRatio: "682 / 1024"
+              {/* ID card image (photo, signature, QR code, VERIFIED tag) */}
+              <IdCardPreview
+                data={{
+                  employeeId: selectedCardForView.employeeId,
+                  name: selectedCardForView.name,
+                  designation: getCleanIdCardDesignation(selectedCardForView),
+                  profilePhoto: selectedCardForView.profilePhoto,
+                  verifyToken: selectedCardForView.verifyToken
                 }}
-              >
-                {/* Blank Template Artwork */}
-                <img
-                  src="/assets/id-card-template.png"
-                  alt="Amma Seva ID Card Template"
-                  className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-                />
-
-                {/* Staff Photo Box */}
-                <div
-                  className="absolute overflow-hidden flex items-center justify-center bg-slate-100 rounded-xl"
-                  style={{
-                    top: "28.3%",
-                    left: "29.7%",
-                    width: "40.6%",
-                    height: "29.8%",
-                    border: "2px solid #d4af37",
-                    boxShadow: "0 2px 8px rgba(0,0,0,0.08)"
-                  }}
-                >
-                  {selectedCardForView.profilePhoto ? (
-                    <img
-                      src={selectedCardForView.profilePhoto}
-                      alt={selectedCardForView.name}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-slate-400">
-                      <User className="w-12 h-12 text-slate-300 mb-1" />
-                      <span className="text-[9px] font-bold tracking-widest text-slate-400 uppercase">PHOTO HERE</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Employee ID text */}
-                <div
-                  className="absolute flex items-center"
-                  style={{
-                    top: "62.4%",
-                    left: "45.5%",
-                    width: "46%",
-                    height: "3.6%"
-                  }}
-                >
-                  <span className="text-[12.5px] sm:text-[13.5px] font-black text-[#091438] tracking-wide truncate font-sans">
-                    {selectedCardForView.employeeId}
-                  </span>
-                </div>
-
-                {/* Name text */}
-                <div
-                  className="absolute flex items-center"
-                  style={{
-                    top: "69.4%",
-                    left: "45.5%",
-                    width: "46%",
-                    height: "3.6%"
-                  }}
-                >
-                  <span className="text-[12.5px] sm:text-[13.5px] font-black text-[#091438] tracking-wide truncate font-sans">
-                    {selectedCardForView.name}
-                  </span>
-                </div>
-
-                {/* Designation text */}
-                <div
-                  className="absolute flex items-center"
-                  style={{
-                    top: "76.4%",
-                    left: "45.5%",
-                    width: "46%",
-                    height: "3.6%"
-                  }}
-                >
-                  <span className="text-[12.5px] sm:text-[13.5px] font-black text-[#091438] tracking-wide truncate font-sans">
-                    {getCleanIdCardDesignation(selectedCardForView)}
-                  </span>
-                </div>
-              </div>
+              />
 
               {/* Card Specs Callout */}
               <div className="mt-4 text-center max-w-xs">
@@ -13066,8 +12947,6 @@ function AdminPage() {
                   Compatible with standard card printers, thermal dye-sublimation, and laser badge holders.
                 </p>
               </div>
-                </>
-              )}
             </div>
 
             {/* Modal Actions */}
@@ -13098,16 +12977,13 @@ function AdminPage() {
                   type="button"
                   onClick={async () => {
                     try {
-                      if (selectedCardForView.source === "employees") {
-                        await downloadIdCardImage({
-                          employeeId: selectedCardForView.employeeId,
-                          name: selectedCardForView.name,
-                          designation: getCleanIdCardDesignation(selectedCardForView),
-                          profilePhoto: selectedCardForView.profilePhoto
-                        });
-                      } else {
-                        await downloadVerificationCard(buildVerificationCardDataFromCard(selectedCardForView, getCleanIdCardDesignation(selectedCardForView)));
-                      }
+                      await downloadIdCardImage({
+                        employeeId: selectedCardForView.employeeId,
+                        name: selectedCardForView.name,
+                        designation: getCleanIdCardDesignation(selectedCardForView),
+                        profilePhoto: selectedCardForView.profilePhoto,
+                        verifyToken: selectedCardForView.verifyToken
+                      });
                     } catch (err) {
                       console.error("ID card download error:", err);
                       alert("Failed to download ID card image. Please try again.");
@@ -13658,20 +13534,6 @@ function AdminPage() {
           }
         }
       `}</style>
-      {selectedCardForView && selectedCardForView.source !== "employees" && (
-        <style>{`
-          @media print {
-            @page { size: 100mm 150mm; margin: 0; }
-            #printable-id-card {
-              width: 100mm !important;
-              height: 150mm !important;
-              max-width: none !important;
-              min-height: 0 !important;
-            }
-            #printable-id-card img { width: 100% !important; height: 100% !important; }
-          }
-        `}</style>
-      )}
 
 
     </div>

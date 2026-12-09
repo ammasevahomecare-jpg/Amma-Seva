@@ -2695,6 +2695,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
           policeVerificationDoc: mtp.policeVerificationDoc,
           profilePhoto: mtp.profilePhoto || '',
           employeeId: await db.issueEmployeeId('mtps', mtp.id),
+          verifyToken: await verifyTokenFor('mtps', mtp.id),
           approvedAt: mtp.approvedAt || '',
           staffCategory: 'MTP',
           designation: 'MTP',
@@ -2736,6 +2737,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
         staffCategory,
         designation,
         employeeId,
+        verifyToken: employeeId ? makeVerifyToken('caregivers', caretaker.id) : '',
         specialty: caretaker.specialty,
         experience: caretaker.experience,
         aadhaar: caretaker.aadhaar,
@@ -2774,6 +2776,62 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
 
 // Load JWT Secret
 const JWT_SECRET = process.env.JWT_SECRET.trim()
+
+// ---- Public QR verification ---------------------------------------------------------------
+// Stateless, unguessable per-person token: "<m|c><id>.<16-char HMAC>". Printed in the ID-card QR code.
+function makeVerifyToken(source, id) {
+  const kind = source === 'mtps' ? 'm' : 'c'
+  const sig = crypto.createHmac('sha256', JWT_SECRET).update(`verify:${kind}${id}`).digest('base64url').slice(0, 16)
+  return `${kind}${id}.${sig}`
+}
+async function verifyTokenFor(source, id) {
+  const eid = await db.issueEmployeeId(source, id)
+  return eid ? makeVerifyToken(source, id) : ''
+}
+const verifyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 120, message: 'Too many verification requests. Please try again later.' })
+const docPresent = (v) => (typeof v === 'string' ? v.trim().length > 0 : Boolean(v)) ? 'yes' : 'no'
+
+// Public: returns ONLY the single approved staff member the token belongs to, and only non-sensitive fields.
+app.get('/api/verify/:token', verifyLimiter, async (req, res) => {
+  try {
+    const token = String(req.params.token || '')
+    const m = token.match(/^([mc])(\d{1,9})\.([A-Za-z0-9_-]{16})$/)
+    const notFound = () => res.status(404).json({ success: false, error: 'This verification link is not valid.' })
+    if (!m) return notFound()
+    const source = m[1] === 'm' ? 'mtps' : 'caregivers'
+    const expected = makeVerifyToken(source, m[2])
+    const a = Buffer.from(expected), b = Buffer.from(token)
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return notFound()
+    const row = source === 'mtps' ? await db.getMTPById(Number(m[2])) : await db.getCaregiverById(Number(m[2]))
+    if (!row) return notFound()
+    const employeeId = await db.issueEmployeeId(source, row.id)
+    if (!employeeId) return res.status(404).json({ success: false, error: 'This profile is not verified.' })
+    const fresh = source === 'mtps' ? await db.getMTPById(row.id) : await db.getCaregiverById(row.id)
+    const isMtp = source === 'mtps'
+    const isNurse = !isMtp && ((fresh.staffCategory === 'NUR') || /NUR|\/NS\//.test(employeeId) || String(fresh.specialty || '').toLowerCase().includes('nurse'))
+    res.set('Cache-Control', 'no-store')
+    return res.json({
+      success: true,
+      profile: {
+        employeeId,
+        name: fresh.name || '',
+        isMtp,
+        designation: isMtp ? 'MTP' : (isNurse ? 'Nurse' : 'Caregiver'),
+        staffCategory: isMtp ? 'MTP' : (isNurse ? 'NUR' : 'CGV'),
+        specialty: isMtp ? String(fresh.roles || '') : String(fresh.specialty || ''),
+        experience: fresh.experience ?? '',
+        profilePhoto: fresh.profilePhoto || '',
+        approvedAt: fresh.approvedAt || '',
+        docs: isMtp
+          ? { idProof: docPresent(fresh.aadhaarDoc), education: docPresent(fresh.tenthCertificateDoc), experience: 'na', police: docPresent(fresh.policeVerificationDoc) }
+          : { idProof: docPresent(fresh.aadhaar), education: docPresent(fresh.certificates), experience: docPresent(fresh.experienceCertificate), police: docPresent(fresh.policeVerification) }
+      }
+    })
+  } catch (err) {
+    console.error('[verify] error:', err)
+    return res.status(500).json({ success: false, error: 'Could not verify right now.' })
+  }
+})
 
 // Authentication Middleware for Customer/Caretaker Roles
 const authenticateUser = (req, res, next) => {
@@ -2851,6 +2909,7 @@ app.get('/api/caretaker/profile', authenticateUser, async (req, res) => {
           policeVerificationDoc: mtp.policeVerificationDoc,
           profilePhoto: mtp.profilePhoto || '',
           employeeId: await db.issueEmployeeId('mtps', mtp.id),
+          verifyToken: await verifyTokenFor('mtps', mtp.id),
           approvedAt: mtp.approvedAt || '',
           staffCategory: 'MTP',
           designation: 'MTP',
@@ -2888,6 +2947,7 @@ app.get('/api/caretaker/profile', authenticateUser, async (req, res) => {
             policeVerificationDoc: mtp.policeVerificationDoc,
             profilePhoto: mtp.profilePhoto || '',
             employeeId: await db.issueEmployeeId('mtps', mtp.id),
+            verifyToken: await verifyTokenFor('mtps', mtp.id),
             approvedAt: mtp.approvedAt || '',
             staffCategory: 'MTP',
             designation: 'MTP',
@@ -2917,6 +2977,7 @@ app.get('/api/caretaker/profile', authenticateUser, async (req, res) => {
         staffCategory,
         designation,
         employeeId,
+        verifyToken: employeeId ? makeVerifyToken('caregivers', caretaker.id) : '',
         reviews,
         rating: avgRating
       }
@@ -4625,6 +4686,8 @@ app.get('/api/admin/id-cards', authenticateAdmin, async (req, res) => {
         (c.categoryLabel && c.categoryLabel.toLowerCase().includes(q))
       )
     }
+
+    cards = cards.map(c => (c.source === 'mtps' || c.source === 'caregivers') && c.employeeId ? { ...c, verifyToken: makeVerifyToken(c.source, c.originalId) } : c)
 
     res.json({
       success: true,

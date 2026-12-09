@@ -1047,12 +1047,6 @@ const migrateLegacyStaffIds = (data) => {
   return changed
 }
 
-// Which documents a staff member has on file (never exposes the documents themselves)
-const docFlag = (v) => ((typeof v === 'string' ? v.trim().length > 0 : Boolean(v)) ? 'yes' : 'no')
-export const staffDocStatus = (row, isMtp) => (isMtp
-  ? { idProof: docFlag(row.aadhaarDoc), education: docFlag(row.tenthCertificateDoc), experience: 'na', police: docFlag(row.policeVerificationDoc) }
-  : { idProof: docFlag(row.aadhaar), education: docFlag(row.certificates), experience: docFlag(row.experienceCertificate), police: docFlag(row.policeVerification) })
-
 // Helper to generate next sequential Employee ID: AS/[CODE]/[YEAR]/[00001]
 export const generateNextStaffEmployeeId = (category = 'CGV', existingIds = []) => {
   const raw = String(category || 'CGV').toUpperCase().trim()
@@ -5043,9 +5037,6 @@ export const db = {
             categoryLabel: 'MTP Partner',
             employeeId: assignedEmpId,
             name: m.name,
-            experience: m.experience,
-            approvedAt: m.approvedAt || '',
-            docs: staffDocStatus(m, true),
             phone: m.phone || '',
             email: m.email || '',
             designation: 'MTP',
@@ -5091,9 +5082,6 @@ export const db = {
             categoryLabel: catLabel,
             employeeId: assignedEmpId,
             name: c.name,
-            experience: c.experience,
-            approvedAt: c.approvedAt || '',
-            docs: staffDocStatus(c, false),
             phone: c.phone || '',
             email: c.email || '',
             designation: desig,
@@ -5159,9 +5147,6 @@ export const db = {
           categoryLabel: 'MTP Partner',
           employeeId: assignedEmpId,
           name: m.name,
-          experience: m.experience,
-          approvedAt: m.approvedAt || '',
-          docs: staffDocStatus(m, true),
           phone: m.phone || '',
           email: m.email || '',
           designation: 'MTP',
@@ -5205,9 +5190,6 @@ export const db = {
           categoryLabel: catLabel,
           employeeId: assignedEmpId,
           name: c.name,
-          experience: c.experience,
-          approvedAt: c.approvedAt || '',
-          docs: staffDocStatus(c, false),
           phone: c.phone || '',
           email: c.email || '',
           designation: desig,
