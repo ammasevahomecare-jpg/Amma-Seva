@@ -202,7 +202,7 @@ export async function generateVerificationCardBlob(data: VerificationCardData): 
 
   const [template, signature] = await Promise.all([
     loadImage("/assets/verification-template.png"),
-    loadImage("/assets/verification-signature.png"),
+    loadImage("/assets/verification-signature-ink.png"),
   ]);
   ctx.drawImage(template, 0, 0, W, H);
 
@@ -281,12 +281,9 @@ export async function generateVerificationCardBlob(data: VerificationCardData): 
   ctx.font = `700 27px ${FONT}`;
   ctx.fillText(formatApprovalDate(data.approvedAt), 740, 1414);
 
-  // Signature: the supplied image as clean ink (no paper box, slightly bolder hairlines so the whole
-  // signature shows on phones). Strokes occupy roughly x 245-1190, y 115-1060 of the 1254px square.
-  const sx = 245, sy = 115, sw = 945, sh = 945;
-  const dh = 138;
-  const dw = dh * (sw / sh);
-  drawSignatureInk(ctx, signature, sx, sy, sw, sh, 672 - dw / 2, 1126, dw, dh, 1);
+  // Signature: the original signature (clean transparent ink asset, never stretched), centred in the free
+  // space between the Document Verification box and the "AUTHORIZED APPROVAL" banner.
+  drawSignatureInk(ctx, signature, 560, 1116, 224, 152);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Canvas toBlob returned null"))), "image/png", 1.0);

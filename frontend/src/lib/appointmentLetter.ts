@@ -48,46 +48,76 @@ interface Run {
 const fontOf = (r: Run, sizePt: number) =>
   `${r.italic ? "italic " : ""}${r.bold ? "bold " : ""}${sizePt * PT}px ${SERIF}`;
 
-/** Word-wraps mixed bold / regular runs inside [x, x+width] (all in points); returns the y after the paragraph. */
+// Text is shrunk a little (never below 78 %) when the device's serif font is wider than Times New Roman,
+// so the whole letter always fits on one A4 page above the footer.
+let FIT = 1;
+
+/** Word-wraps mixed bold / regular runs inside [x, x+width] (points), justified; returns the y after the paragraph. */
 function paragraph(
   ctx: CanvasRenderingContext2D,
   runs: Run[],
   x: number,
   y: number,
   width: number,
-  sizePt = 10.5,
-  leadingPt = 14.2,
+  sizeIn = 10.5,
+  leadingIn = 14.2,
   hanging = 0,
 ): number {
-  const words: { text: string; run: Run }[] = [];
+  const sizePt = sizeIn * FIT;
+  const leadingPt = leadingIn * FIT;
+  const justify = width >= 400;
+  type Tok = { text: string; run: Run; w: number; space: boolean };
+  const toks: Tok[] = [];
   runs.forEach((r) => {
-    r.t.split(/(\s+)/).forEach((w) => w && words.push({ text: w, run: r }));
+    r.t.split(/(\s+)/).forEach((t) => {
+      if (!t) return;
+      ctx.font = fontOf(r, sizePt);
+      toks.push({ text: t, run: r, w: ctx.measureText(t).width / PT, space: /^\s+$/.test(t) });
+    });
   });
-  let cx = x;
-  let cy = y;
-  let first = true;
-  ctx.textBaseline = "alphabetic";
-  for (const w of words) {
-    ctx.font = fontOf(w.run, sizePt);
-    const wpx = ctx.measureText(w.text).width / PT;
-    const isSpace = /^\s+$/.test(w.text);
-    if (!isSpace && cx + wpx > x + width && cx > x + (first ? 0 : hanging) + 0.1) {
-      cx = x + hanging;
-      cy += leadingPt;
-      first = false;
+  const lines: Tok[][] = [[]];
+  let lineW = 0;
+  for (const t of toks) {
+    const indent = lines.length > 1 ? hanging : 0;
+    const cur = lines[lines.length - 1];
+    if (!t.space && lineW + t.w > width - indent && cur.some((c) => !c.space)) {
+      while (cur.length && cur[cur.length - 1].space) cur.pop();
+      lines.push([]);
+      lineW = 0;
     }
-    if (isSpace && cx === x + (first ? 0 : hanging)) continue; // no leading spaces on a wrapped line
-    ctx.fillStyle = w.run.color || "#000";
-    ctx.fillText(w.text, cx * PT, cy * PT);
-    cx += wpx;
+    const line = lines[lines.length - 1];
+    if (t.space && !line.length) continue; // no leading spaces on a wrapped line
+    line.push(t);
+    lineW += t.w;
   }
-  return cy + leadingPt;
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  let cy = y;
+  lines.forEach((line, li) => {
+    while (line.length && line[line.length - 1].space) line.pop();
+    const indent = li > 0 ? hanging : 0;
+    const natural = line.reduce((a, t) => a + t.w, 0);
+    const gaps = line.filter((t) => t.space).length;
+    const extra = justify && li < lines.length - 1 && gaps > 0 ? Math.max(0, width - indent - natural) / gaps : 0;
+    let cx = x + indent;
+    for (const t of line) {
+      ctx.font = fontOf(t.run, sizePt);
+      if (!t.space) {
+        ctx.fillStyle = t.run.color || "#000";
+        ctx.fillText(t.text, cx * PT, cy * PT);
+      }
+      cx += t.w + (t.space ? extra : 0);
+    }
+    cy += leadingPt;
+  });
+  return cy;
 }
 
 const formatDate = (d: Date) =>
   `${String(d.getDate()).padStart(2, "0")} / ${String(d.getMonth() + 1).padStart(2, "0")} / ${d.getFullYear()}`;
 
-export async function generateAppointmentLetterCanvas(data: AppointmentLetterData): Promise<HTMLCanvasElement> {
+export async function generateAppointmentLetterCanvas(data: AppointmentLetterData, fit = 1): Promise<HTMLCanvasElement> {
+  FIT = fit;
   const r = ROLE_TEXT[data.role];
   const name = (data.name || "").trim();
   const [logo, watermark, seal, signature] = await Promise.all([
@@ -215,7 +245,9 @@ export async function generateAppointmentLetterCanvas(data: AppointmentLetterDat
     y + 6,
     W,
   );
-  paragraph(ctx, [{ t: `${r.label} Signature: ____________________________   Date: ____ / ____ / ____` }], L, y + 8, W);
+  const endY = paragraph(ctx, [{ t: `${r.label} Signature: ____________________________   Date: ____ / ____ / ____` }], L, y + 8, W);
+  // too long for this device's font: draw again slightly smaller
+  if (endY > 774 && fit > 0.79) return generateAppointmentLetterCanvas(data, fit - 0.03);
 
   // footer
   ctx.fillStyle = NAVY;
@@ -227,10 +259,13 @@ export async function generateAppointmentLetterCanvas(data: AppointmentLetterDat
       ctx.font = `${p.bold ? "bold " : ""}${size * PT}px ${SANS}`;
       return ctx.measureText(p.t).width;
     });
-    let fx = (595.28 / 2) * PT - widths.reduce((a, b) => a + b, 0) / 2;
+    const total = widths.reduce((a, b) => a + b, 0);
+    const k = Math.min(1, (W * PT) / total);
+    if (k < 1) { widths.forEach((_, i) => (widths[i] *= k)); }
+    let fx = (595.28 / 2) * PT - (total * k) / 2;
     ctx.textAlign = "left";
     parts.forEach((p, i) => {
-      ctx.font = `${p.bold ? "bold " : ""}${size * PT}px ${SANS}`;
+      ctx.font = `${p.bold ? "bold " : ""}${size * k * PT}px ${SANS}`;
       ctx.fillText(p.t, fx, fy * PT);
       fx += widths[i];
     });

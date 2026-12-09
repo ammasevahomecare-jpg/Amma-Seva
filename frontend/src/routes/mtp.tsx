@@ -72,7 +72,7 @@ export const REGIONAL_CONFIG: Record<
   "Telangana": {
     state: "Telangana",
     defaultCity: "Hyderabad",
-    label: "Telangana (Hyderabad Region)",
+    label: "Telangana (Hyderabad / Warangal Region)",
     zones: [
       "Banjara Hills & Jubilee Hills",
       "Gachibowli & Hitec City",
@@ -85,6 +85,11 @@ export const REGIONAL_CONFIG: Record<
       "Uppal & Habsiguda",
       "Manikonda, Narsingi & Kokapet",
       "Attapur & Rajendranagar",
+      "Warangal - Hanamkonda & Kazipet",
+      "Warangal - Subedari & Naimnagar",
+      "Warangal - Hunter Road & Kakaji Colony",
+      "Warangal - Station Road & Mulugu Road",
+      "Warangal City - Other Area",
       "Other Locality in Telangana / Hyderabad"
     ],
   },
@@ -123,6 +128,24 @@ export const REGIONAL_CONFIG: Record<
       "Nungambakkam & Egmore",
       "Perambur & Kolathur",
       "Other Locality in Tamil Nadu / Chennai"
+    ],
+  },
+  "Karnataka": {
+    state: "Karnataka",
+    defaultCity: "Bengaluru",
+    label: "Karnataka (Bengaluru Region)",
+    zones: [
+      "Indiranagar & Domlur",
+      "Koramangala & HSR Layout",
+      "Whitefield & Marathahalli",
+      "Electronic City & Bommanahalli",
+      "Jayanagar & JP Nagar",
+      "BTM Layout & Madiwala",
+      "Malleshwaram & Rajajinagar",
+      "Hebbal & Yelahanka",
+      "Banashankari & Basavanagudi",
+      "Bellandur & Sarjapur Road",
+      "Other Locality in Karnataka / Bengaluru"
     ],
   },
   "Other": {
@@ -563,7 +586,7 @@ function MTPPage() {
 
     // 8. Locality & Custom Address Validation
     let finalState = selectedState === "Other" ? (customStateName.trim() || "Other State") : (REGIONAL_CONFIG[selectedState]?.state || selectedState);
-    let finalCity = selectedState === "Other" ? (customCityName.trim() || "Other City") : (REGIONAL_CONFIG[selectedState]?.defaultCity || "Hyderabad");
+    let finalCity = selectedState === "Other" ? (customCityName.trim() || "Other City") : (/^Warangal/i.test(locality) ? "Warangal" : (REGIONAL_CONFIG[selectedState]?.defaultCity || "Hyderabad"));
     let finalLocality = locality;
 
     if (selectedState === "Other") {

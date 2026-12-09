@@ -175,18 +175,22 @@ function keyOutLight(src: HTMLImageElement, sx: number, sy: number, sw: number, 
 }
 
 /**
- * Draws the signature as clean dark ink: the white paper is removed (no box around it) and the hairline
- * strokes are thickened slightly so the whole signature, including the bottom loop, stays visible on phones.
+ * Draws the authorised signature (public/assets/verification-signature-ink.png: the original signature,
+ * tightly cropped on a transparent background with slightly bolder strokes so every loop stays visible on a
+ * phone). It is fitted inside the box and centred, never stretched.
  */
 export function drawSignatureInk(
-  ctx: CanvasRenderingContext2D, src: HTMLImageElement,
-  sx: number, sy: number, sw: number, sh: number,
-  dx: number, dy: number, dw: number, dh: number, spread = 1,
+  ctx: CanvasRenderingContext2D, ink: HTMLImageElement,
+  dx: number, dy: number, dw: number, dh: number,
 ) {
-  const ink = keyOutLight(src, sx, sy, sw, sh, dw * 4, dh * 4);
-  for (const [ox, oy] of [[0, 0], [-spread, 0], [spread, 0], [0, -spread], [0, spread]]) {
-    ctx.drawImage(ink, dx + ox, dy + oy, dw, dh);
-  }
+  const scale = Math.min(dw / ink.naturalWidth, dh / ink.naturalHeight);
+  const w = ink.naturalWidth * scale;
+  const h = ink.naturalHeight * scale;
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(ink, dx + (dw - w) / 2, dy + (dh - h) / 2, w, h);
+  ctx.restore();
 }
 
 /** Round gold "VERIFIED" seal (scalloped medal, logo, navy ribbon, check) drawn between the signature and the QR code. */
@@ -307,7 +311,7 @@ export async function generateIdCardBlob(data: IdCardData): Promise<Blob> {
 
   const [templateImg, signature] = await Promise.all([
     loadImg("/assets/id-card-template-v2.png"),
-    loadImg("/assets/verification-signature.png"),
+    loadImg("/assets/verification-signature-ink.png"),
   ]);
   ctx.drawImage(templateImg, 0, 0, 682, 1024);
 
@@ -377,12 +381,9 @@ export async function generateIdCardBlob(data: IdCardData): Promise<Blob> {
   drawFitted((data.name || "Amma Seva Staff").trim(), 727);
   drawFitted(getCleanIdCardDesignation(data), 799);
 
-  // Spot 1 (bottom-left): authorised signature, kept exactly as supplied (white dropped via multiply)
+  // Spot 1 (bottom-left): authorised signature
   {
-    const sx = 225, sy = 100, sw = 975, sh = 970;
-    const dh = 104;
-    const dw = dh * (sw / sh);
-    drawSignatureInk(ctx, signature, sx, sy, sw, sh, 150 - dw / 2, 846, dw, dh, 0.45);
+    drawSignatureInk(ctx, signature, 52, 846, 196, 112);
     ctx.save();
     ctx.strokeStyle = "#8a97b5";
     ctx.lineWidth = 1.5;
