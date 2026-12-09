@@ -6,6 +6,7 @@ import { DeleteAccountSection } from "@/components/DeleteAccountSection";
 import { validateName, validatePhone, validateEmail, validateAddress, sanitizeIndianPhone, sanitizeName } from "@/lib/validation";
 import { fetchServices, type Service } from "../lib/services";
 import { downloadIdCardImage, getCleanIdCardDesignation } from "@/lib/idCardDownload";
+import { buildVerificationCardData, downloadVerificationCard, generateVerificationCardBlob } from "@/lib/verificationCardDownload";
 import { 
   Calendar, Clock, MapPin, User, Users, FileText, CheckCircle2, 
   AlertTriangle, RefreshCw, XCircle, Download, CreditCard, 
@@ -835,6 +836,30 @@ function CustomerDashboard() {
   const [logMessage, setLogMessage] = useState("");
   const [isSavingLog, setIsSavingLog] = useState(false);
   const [activeCaregiverTab, setActiveCaregiverTab] = useState("shifts");
+  const [vpPreview, setVpPreview] = useState("");
+  const [vpError, setVpError] = useState("");
+
+  // Builds the "Professional Verification Profile" card image when that tab is opened
+  useEffect(() => {
+    if (activeCaregiverTab !== "verification" || !caretaker) return;
+    let cancelled = false;
+    let url = "";
+    setVpError("");
+    setVpPreview("");
+    generateVerificationCardBlob(buildVerificationCardData(caretaker, getCleanIdCardDesignation(caretaker)))
+      .then((blob) => {
+        if (cancelled) return;
+        url = URL.createObjectURL(blob);
+        setVpPreview(url);
+      })
+      .catch(() => {
+        if (!cancelled) setVpError("Could not prepare the card. Please try again.");
+      });
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [activeCaregiverTab, caretaker]);
   const hasServiceParam = !!(new URLSearchParams(window.location.search).get("service"));
 
   // Caretaker / MTP Live On-Demand Gigs Radar State
@@ -2027,6 +2052,21 @@ function CustomerDashboard() {
                     {(caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") && (
                       <button
                         type="button"
+                        onClick={() => setActiveCaregiverTab("verification")}
+                        className={`w-full py-3 px-4 rounded-2xl text-xs font-bold uppercase tracking-wider flex items-center gap-3 cursor-pointer transition-all ${
+                          activeCaregiverTab === "verification"
+                            ? "bg-[#1e2a5a] text-white shadow-md shadow-[#1e2a5a]/20"
+                            : "text-slate-500 hover:text-[#1e2a5a] hover:bg-slate-50 border border-transparent hover:border-slate-200/50"
+                        }`}
+                      >
+                        <ShieldCheck className="h-4 w-4 shrink-0" />
+                        <span className="text-left flex-1">Verification Profile</span>
+                      </button>
+                    )}
+
+                    {(caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") && (
+                      <button
+                        type="button"
                         onClick={() => setActiveCaregiverTab("reviews")}
                         className={`w-full py-3 px-4 rounded-2xl text-xs font-bold uppercase tracking-wider flex items-center gap-3 cursor-pointer transition-all ${
                           activeCaregiverTab === "reviews"
@@ -3155,10 +3195,10 @@ function CustomerDashboard() {
                   </div>
                   <div className="space-y-2 text-center sm:text-left flex-1">
                     <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                      <span className="block text-xs font-bold text-[#1e2a5a] uppercase tracking-wider">Profile &amp; Official ID Card Photo</span>
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded bg-[#c9a24c]/20 text-[#091438] border border-[#c9a24c]/30">ID Card Badge</span>
+                      <span className="block text-xs font-bold text-[#1e2a5a] uppercase tracking-wider">{(caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") ? "Profile & Official ID Card Photo" : "Profile Photo"}</span>
+                      {(caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") && <span className="text-[10px] font-black px-2 py-0.5 rounded bg-[#c9a24c]/20 text-[#091438] border border-[#c9a24c]/30">ID Card Badge</span>}
                     </div>
-                    <p className="text-[11px] text-slate-500">Upload a formal portrait. Any change updates your official staff badge immediately.</p>
+                    <p className="text-[11px] text-slate-500">{(caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") ? "Upload a formal portrait. Any change updates your official staff badge immediately." : "Upload a clear, formal portrait. It is used for your profile and your ID card once approved."}</p>
                     
                     {photoUpdateMessage && (
                       <div className={`text-xs font-bold py-1 px-3 rounded-lg flex items-center gap-1.5 w-max ${photoUpdateMessage.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'}`}>
@@ -3170,7 +3210,7 @@ function CustomerDashboard() {
                     <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 pt-1">
                       <label className="text-xs font-bold text-[#091438] bg-white hover:bg-slate-50 px-4 py-2 rounded-xl cursor-pointer border border-slate-300 shadow-xs transition-all inline-flex items-center gap-1.5 hover:border-[#c9a24c]">
                         <Camera className="w-3.5 h-3.5 text-gold" />
-                        <span>{isUpdatingPhoto ? "Saving Photo..." : "Change ID Photo"}</span>
+                        <span>{isUpdatingPhoto ? "Saving Photo..." : ((caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") ? "Change ID Photo" : "Change Photo")}</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -3191,14 +3231,16 @@ function CustomerDashboard() {
                         />
                       </label>
 
-                      <button
-                        type="button"
-                        onClick={() => setActiveCaregiverTab("idcard")}
-                        className="text-xs font-bold text-[#091438] bg-[#c9a24c]/15 hover:bg-[#c9a24c]/25 border border-[#c9a24c]/40 px-3.5 py-2 rounded-xl transition-all inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <CreditCard className="w-3.5 h-3.5 text-[#091438]" />
-                        <span>View ID Card Badge →</span>
-                      </button>
+                      {(caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveCaregiverTab("idcard")}
+                          className="text-xs font-bold text-[#091438] bg-[#c9a24c]/15 hover:bg-[#c9a24c]/25 border border-[#c9a24c]/40 px-3.5 py-2 rounded-xl transition-all inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <CreditCard className="w-3.5 h-3.5 text-[#091438]" />
+                          <span>View ID Card Badge →</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -3591,6 +3633,50 @@ function CustomerDashboard() {
                 </div>
 
               </form>
+            </div>
+          )}
+
+          {/* PROFESSIONAL VERIFICATION PROFILE TAB */}
+          {activeCaregiverTab === "verification" && (caretaker?.status === "Verified" || caretaker?.status === "Approved" || caretaker?.status === "Active") && (
+            <div className="space-y-6 text-left animate-in fade-in duration-300">
+              <div className="bg-gradient-to-r from-[#091438] via-[#10235b] to-[#091438] p-6 sm:p-8 rounded-3xl border border-[#c9a24c]/40 shadow-xl text-white">
+                <h2 className="text-2xl sm:text-3xl font-extrabold font-display">Professional Verification Profile</h2>
+                <p className="text-xs sm:text-sm text-slate-300 mt-2 max-w-2xl leading-relaxed">
+                  Your approved Amma Seva verification card. Share it with patients and families so they can see your documents were verified.
+                </p>
+              </div>
+
+              <div className="flex flex-col items-center gap-5">
+                <div className="w-full max-w-[420px] rounded-3xl border border-slate-200 bg-white shadow-xl overflow-hidden min-h-[200px] flex items-center justify-center">
+                  {vpPreview ? (
+                    <img src={vpPreview} alt="Amma Seva Professional Verification Profile" className="w-full h-auto block" />
+                  ) : vpError ? (
+                    <p className="p-6 text-sm font-semibold text-rose-700 text-center">{vpError}</p>
+                  ) : (
+                    <span className="w-8 h-8 border-2 border-[#1e2a5a] border-t-transparent rounded-full animate-spin"></span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!vpPreview}
+                  onClick={async () => {
+                    try {
+                      await downloadVerificationCard(buildVerificationCardData(caretaker, getCleanIdCardDesignation(caretaker)));
+                    } catch (err) {
+                      console.error("Failed to download verification card:", err);
+                      alert("Failed to download the card. Please try again.");
+                    }
+                  }}
+                  className="px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold text-sm flex items-center gap-2 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download Verification Card (PNG)</span>
+                </button>
+                <p className="text-[11px] text-slate-500 text-center max-w-sm">
+                  A document that was not uploaded shows dashes (- - -). Update your documents from Profile Details.
+                </p>
+              </div>
             </div>
           )}
 

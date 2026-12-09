@@ -1694,6 +1694,13 @@ export const db = {
           await connection.query(`ALTER TABLE mtps ADD COLUMN employeeId VARCHAR(100)`)
         } catch (e) {}
 
+        try {
+          await connection.query(`ALTER TABLE caregivers ADD COLUMN approvedAt VARCHAR(40)`)
+        } catch (e) {}
+        try {
+          await connection.query(`ALTER TABLE mtps ADD COLUMN approvedAt VARCHAR(40)`)
+        } catch (e) {}
+
         // Clean up dummy test data in MySQL
         try {
           await connection.query(`DELETE FROM blogs WHERE title = 'Testing' OR slug = 'testing'`)
@@ -3087,7 +3094,7 @@ export const db = {
   updateCaregiverStatus: async (id, status) => {
     if (useMySQL) {
       const [result] = await pool.query('UPDATE caregivers SET status = ? WHERE id = ?', [status, id])
-      if (isApprovedStaffStatus(status)) await db.issueEmployeeId('caregivers', id)
+      await db.issueEmployeeId('caregivers', id, { statusChanged: true })
       try {
         await pool.query('UPDATE referrals SET status = ? WHERE candidate_id = ?', [status, id])
       } catch (e) {
@@ -3112,7 +3119,7 @@ export const db = {
       }
       if (updated) {
         await writeJSONDb(data)
-        if (isApprovedStaffStatus(status)) await db.issueEmployeeId('caregivers', id)
+        await db.issueEmployeeId('caregivers', id, { statusChanged: true })
         return true
       }
       return false
@@ -3120,7 +3127,7 @@ export const db = {
   },
 
   // Returns the staff member's Employee ID, creating it if needed. '' until the admin approves.
-  issueEmployeeId: async (source, id) => {
+  issueEmployeeId: async (source, id, opts = {}) => {
     const table = source === 'mtps' ? 'mtps' : 'caregivers'
     const categoryOf = (row) => {
       if (table === 'mtps') return 'MTP'
@@ -3130,7 +3137,14 @@ export const db = {
     if (useMySQL) {
       const [rows] = await pool.query(`SELECT * FROM ${table} WHERE id = ?`, [Number(id)])
       const row = rows[0]
-      if (!row || !isApprovedStaffStatus(row.status)) return ''
+      if (!row) return ''
+      if (!isApprovedStaffStatus(row.status)) {
+        if (row.approvedAt) await pool.query(`UPDATE ${table} SET approvedAt = NULL WHERE id = ?`, [Number(id)])
+        return ''
+      }
+      if (opts.statusChanged && !row.approvedAt) {
+        await pool.query(`UPDATE ${table} SET approvedAt = ? WHERE id = ?`, [new Date().toISOString(), Number(id)])
+      }
       if (row.employeeId) return row.employeeId
       const [idRows] = await pool.query(`SELECT employeeId FROM ${table} WHERE employeeId IS NOT NULL`)
       const employeeId = generateNextStaffEmployeeId(categoryOf(row), idRows.map(r => r.employeeId))
@@ -3140,10 +3154,24 @@ export const db = {
     const data = await readJSONDb()
     const list = data[table] || []
     const row = list.find(r => r.id === Number(id))
-    if (!row || !isApprovedStaffStatus(row.status)) return ''
-    if (row.employeeId) return row.employeeId
-    row.employeeId = generateNextStaffEmployeeId(categoryOf(row), list.map(r => r.employeeId).filter(Boolean))
-    await writeJSONDb(data)
+    if (!row) return ''
+    if (!isApprovedStaffStatus(row.status)) {
+      if (row.approvedAt) {
+        delete row.approvedAt
+        await writeJSONDb(data)
+      }
+      return ''
+    }
+    let changed = false
+    if (opts.statusChanged && !row.approvedAt) {
+      row.approvedAt = new Date().toISOString()
+      changed = true
+    }
+    if (!row.employeeId) {
+      row.employeeId = generateNextStaffEmployeeId(categoryOf(row), list.map(r => r.employeeId).filter(Boolean))
+      changed = true
+    }
+    if (changed) await writeJSONDb(data)
     return row.employeeId
   },
 
@@ -3950,7 +3978,7 @@ export const db = {
       } else {
         await pool.query('UPDATE mtps SET status = ? WHERE id = ?', [status, Number(id)])
       }
-      if (isApprovedStaffStatus(status)) await db.issueEmployeeId('mtps', id)
+      await db.issueEmployeeId('mtps', id, { statusChanged: true })
       const [rows] = await pool.query('SELECT * FROM mtps WHERE id = ?', [Number(id)])
       return rows[0] || null
     } else {
@@ -3963,7 +3991,8 @@ export const db = {
         data.mtps[index].adminNotes = adminNotes
       }
       await writeJSONDb(data)
-      if (isApprovedStaffStatus(status)) data.mtps[index].employeeId = await db.issueEmployeeId('mtps', id)
+      const issuedId = await db.issueEmployeeId('mtps', id, { statusChanged: true })
+      if (issuedId) data.mtps[index].employeeId = issuedId
       return data.mtps[index]
     }
   },
@@ -5311,8 +5340,8 @@ export const db = {
       }
     } catch (e) {}
 
-    if (isApprovedStaffStatus(updateData.status) && !src.startsWith('emp')) {
-      await db.issueEmployeeId(src.startsWith('mtp') ? 'mtps' : 'caregivers', numId)
+    if (updateData.status !== undefined && !src.startsWith('emp')) {
+      await db.issueEmployeeId(src.startsWith('mtp') ? 'mtps' : 'caregivers', numId, { statusChanged: true })
     }
 
     return updatedRecord || updateData

@@ -2695,6 +2695,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
           policeVerificationDoc: mtp.policeVerificationDoc,
           profilePhoto: mtp.profilePhoto || '',
           employeeId: await db.issueEmployeeId('mtps', mtp.id),
+          approvedAt: mtp.approvedAt || '',
           staffCategory: 'MTP',
           designation: 'MTP',
           referCode: `MTP${String(mtp.phone || '').slice(-4)}`,
@@ -2850,6 +2851,7 @@ app.get('/api/caretaker/profile', authenticateUser, async (req, res) => {
           policeVerificationDoc: mtp.policeVerificationDoc,
           profilePhoto: mtp.profilePhoto || '',
           employeeId: await db.issueEmployeeId('mtps', mtp.id),
+          approvedAt: mtp.approvedAt || '',
           staffCategory: 'MTP',
           designation: 'MTP',
           reviews: [],
@@ -2886,6 +2888,7 @@ app.get('/api/caretaker/profile', authenticateUser, async (req, res) => {
             policeVerificationDoc: mtp.policeVerificationDoc,
             profilePhoto: mtp.profilePhoto || '',
             employeeId: await db.issueEmployeeId('mtps', mtp.id),
+            approvedAt: mtp.approvedAt || '',
             staffCategory: 'MTP',
             designation: 'MTP',
             reviews: [],
@@ -5796,7 +5799,7 @@ app.put('/api/admin/caregiver/:id', authenticateAdmin, async (req, res) => {
       referredBy
     })
     if (updated) {
-      await db.issueEmployeeId('caregivers', req.params.id) // no-op until approved
+      await db.issueEmployeeId('caregivers', req.params.id, { statusChanged: true }) // issues the ID / stamps the approval date once approved
       res.json({ success: true, message: 'Caregiver details successfully updated.' })
     } else {
       res.status(404).json({ error: 'Caregiver not found.' })
