@@ -31,6 +31,14 @@ import {
   ArrowRight,
   X
 } from "lucide-react";
+import { StaffTermsAgreement } from "@/components/StaffTermsAgreement";
+import { RegistrationStepper } from "@/components/RegistrationStepper";
+import { AppointmentLetterStep } from "@/components/AppointmentLetterStep";
+import { SignedLetterTile } from "@/components/SignedLetterTile";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/registrationDraft";
+
+const MTP_DRAFT_KEY = "ammaseva_reg_draft_mtp";
+const MTP_STEPS = ["Personal Details", "Address & Work", "Appointment Letter", "Documents"];
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 
@@ -190,6 +198,14 @@ function MTPPage() {
   const [registrationOtp, setRegistrationOtp] = useState("");
   const [otpCountdown, setOtpCountdown] = useState(0);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [agreeTerms, setAgreeTerms] = useState(false);
+  // registration wizard: 0 personal, 1 address & work, 2 appointment letter, 3 documents
+  const [regStep, setRegStep] = useState(0);
+  const [referenceNo, setReferenceNo] = useState("");
+  const [signedLetter, setSignedLetter] = useState("");
+  const [signedLetterName, setSignedLetterName] = useState("");
+  const [draftSavedAt, setDraftSavedAt] = useState(0);
+  const [termsAttention, setTermsAttention] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [pendingPayload, setPendingPayload] = useState<any | null>(null);
 
@@ -235,14 +251,122 @@ function MTPPage() {
         if (Array.isArray(data)) {
           const activeTasks = data.filter((t) => t.active !== false);
           setMtpTasks(activeTasks);
-          if (activeTasks.length > 0 && selectedRoles.length === 0) {
-            setSelectedRoles([`${activeTasks[0].icon || "🚗"} ${activeTasks[0].title}`]);
+          if (activeTasks.length > 0) {
+            setSelectedRoles((cur) => (cur.length === 0 ? [`${activeTasks[0].icon || "🚗"} ${activeTasks[0].title}`] : cur));
           }
         }
       })
       .catch((err) => console.error("Failed to fetch MTP tasks from database:", err))
       .finally(() => setIsLoadingTasks(false));
   }, []);
+
+  // Draft: restore once on load, save while typing (documents are not stored in the draft)
+  useEffect(() => {
+    const d = loadDraft<Record<string, any>>(MTP_DRAFT_KEY);
+    if (!d) return;
+    const v = d.values || {};
+    if (v.name) setName(v.name);
+    if (v.phone) setPhone(v.phone);
+    if (v.email) setEmail(v.email);
+    if (v.gender) setGender(v.gender);
+    if (v.age) setAge(v.age);
+    if (v.selectedState && REGIONAL_CONFIG[v.selectedState]) setSelectedState(v.selectedState);
+    if (v.locality) setLocality(v.locality);
+    if (v.customAddress) setCustomAddress(v.customAddress);
+    if (v.customStateName) setCustomStateName(v.customStateName);
+    if (v.customCityName) setCustomCityName(v.customCityName);
+    if (v.availability) setAvailability(v.availability);
+    if (v.vehicle) setVehicle(v.vehicle);
+    if (v.drivingLicense) setDrivingLicense(v.drivingLicense);
+    if (v.experience) setExperience(v.experience);
+    if (v.skillsSummary) setSkillsSummary(v.skillsSummary);
+    if (v.aadhaar) setAadhaar(v.aadhaar);
+    if (v.emergencyContactName) setEmergencyContactName(v.emergencyContactName);
+    if (v.emergencyContactPhone) setEmergencyContactPhone(v.emergencyContactPhone);
+    if (Array.isArray(v.selectedRoles) && v.selectedRoles.length) setSelectedRoles(v.selectedRoles);
+    if (v.referenceNo) setReferenceNo(v.referenceNo);
+    setRegStep(Math.min(3, Math.max(0, Number(d.step) || 0)));
+    setDraftSavedAt(d.savedAt);
+  }, []);
+
+  useEffect(() => {
+    if (!name && !phone && !email && regStep === 0) return;
+    const t = setTimeout(() => {
+      setDraftSavedAt(
+        saveDraft(MTP_DRAFT_KEY, {
+          name, phone, email, gender, age, selectedState, locality, customAddress, customStateName, customCityName,
+          availability, vehicle, drivingLicense, experience, skillsSummary, aadhaar, emergencyContactName,
+          emergencyContactPhone, selectedRoles, referenceNo,
+        }, regStep)
+      );
+    }, 400);
+    return () => clearTimeout(t);
+  }, [regStep, name, phone, email, gender, age, selectedState, locality, customAddress, customStateName, customCityName, availability, vehicle, drivingLicense, experience, skillsSummary, aadhaar, emergencyContactName, emergencyContactPhone, selectedRoles, referenceNo]);
+
+  const clearMtpDraft = () => {
+    clearDraft(MTP_DRAFT_KEY);
+    setDraftSavedAt(0);
+    setName(""); setPhone(""); setEmail(""); setAge("");
+    setCustomAddress(""); setCustomStateName(""); setCustomCityName("");
+    setSkillsSummary(""); setAadhaar("");
+    setEmergencyContactName(""); setEmergencyContactPhone("");
+    setReferenceNo(""); setSignedLetter(""); setSignedLetterName("");
+    setRegStep(0);
+  };
+
+  const goToMtpStep = (target: number) => {
+    setRegStep(target);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // Per-step validation (the final submit re-checks everything)
+  const validateMtpStep = (step: number): boolean => {
+    if (step === 0) {
+      const nameErr = validateName(name, "Full name");
+      if (nameErr) { toast.error(nameErr); focusField("mtp-name-input"); return false; }
+      const cleanPhone = phone.replace(/[^0-9]/g, "");
+      if (!cleanPhone) { toast.error("Please enter your mobile / WhatsApp number."); focusField("mtp-phone-input"); return false; }
+      if (!/^[6-9]\d{9}$/.test(cleanPhone)) { toast.error("Please enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9."); focusField("mtp-phone-input"); return false; }
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail) { toast.error("Please enter your email address for account alerts."); focusField("mtp-email-input"); return false; }
+      const emailErr = validateEmail(cleanEmail, true, "Email address");
+      if (emailErr) { toast.error(emailErr); focusField("mtp-email-input"); return false; }
+      if (age) {
+        const numAge = Number(age);
+        if (isNaN(numAge) || numAge < 18 || numAge > 70) { toast.error("Applicant age must be between 18 and 70 years."); focusField("mtp-age-input"); return false; }
+      }
+      const cleanAadhaar = aadhaar.replace(/[^0-9]/g, "");
+      if (cleanAadhaar && cleanAadhaar.length !== 12) { toast.error("Aadhaar Number must be exactly 12 digits."); focusField("mtp-aadhaar-input-number"); return false; }
+    }
+    if (step === 1) {
+      const cleanPhone = phone.replace(/[^0-9]/g, "");
+      if (selectedRoles.length === 0) { toast.error("Please select at least one preferred task or role."); focusField("mtp-roles-section"); return false; }
+      const emergencyNameErr = validateName(emergencyContactName, "Emergency Contact Person");
+      if (emergencyNameErr) { toast.error(emergencyNameErr); focusField("mtp-emergency-name-input"); return false; }
+      const ep = emergencyContactPhone.replace(/[^0-9]/g, "");
+      if (!ep) { toast.error("Please enter the Emergency Contact mobile number."); focusField("mtp-emergency-phone-input"); return false; }
+      if (!/^[6-9]\d{9}$/.test(ep)) { toast.error("Please enter a valid 10-digit Indian Emergency mobile number starting with 6, 7, 8, or 9."); focusField("mtp-emergency-phone-input"); return false; }
+      if (ep === cleanPhone) { toast.error("Emergency Contact number cannot be identical to your own mobile number."); focusField("mtp-emergency-phone-input"); return false; }
+      if (selectedState === "Other") {
+        if (!customStateName.trim()) { toast.error("Please specify your State name."); focusField("mtp-custom-state-input"); return false; }
+        if (!customCityName.trim()) { toast.error("Please specify your City name."); focusField("mtp-custom-city-input"); return false; }
+      }
+      if ((selectedState === "Other" || isOtherLocality) && !customAddress.trim()) {
+        toast.error("Please enter your exact locality or full address.");
+        focusField("mtp-custom-address-input");
+        return false;
+      }
+    }
+    if (step === 2 && !referenceNo) {
+      toast.error("Your reference number is still being prepared. Please wait a moment or press Retry.");
+      return false;
+    }
+    return true;
+  };
+
+  const goNextMtpStep = () => {
+    if (validateMtpStep(regStep)) goToMtpStep(regStep + 1);
+  };
 
   const toggleRole = (roleLabel: string) => {
     if (selectedRoles.includes(roleLabel)) {
@@ -301,6 +425,10 @@ function MTPPage() {
     setRegistrationOtp("");
     setShowOtpModal(false);
     setPendingPayload(null);
+    setSignedLetter("");
+    setSignedLetterName("");
+    setReferenceNo("");
+    setRegStep(0);
   };
 
   const focusField = (id: string) => {
@@ -316,6 +444,10 @@ function MTPPage() {
   // Step 1: Validate inputs and trigger Registration OTP to Mobile & Email
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (regStep < 3) {
+      goNextMtpStep();
+      return;
+    }
 
     // 1. Full Name Validation
     const nameErr = validateName(name, "Full name");
@@ -463,6 +595,12 @@ function MTPPage() {
       return;
     }
 
+    if (!signedLetter) {
+      toast.error("Please upload your signed Appointment & Registration Letter.");
+      focusField("signed-letter-input");
+      return;
+    }
+
     const payload = {
       name: cleanName,
       phone: cleanPhone,
@@ -486,7 +624,16 @@ function MTPPage() {
       tenthCertificateDoc,
       policeVerificationDoc,
       profilePhoto,
+      appointmentLetter: signedLetter,
+      referenceNo,
     };
+
+    if (!agreeTerms) {
+      toast.error("Please read and accept the Terms & Conditions to continue.");
+      setTermsAttention(true);
+      document.getElementById("mtp-terms")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
 
     setPendingPayload(payload);
     setIsSendingOtp(true);
@@ -581,6 +728,8 @@ function MTPPage() {
       const data = await res.json();
 
       if (res.ok && data.success) {
+        clearDraft(MTP_DRAFT_KEY);
+        setDraftSavedAt(0);
         const finalData = data.data || pendingPayload;
         // Save session tokens for instant dashboard access
         if (data.token) {
@@ -852,6 +1001,16 @@ function MTPPage() {
 
             <form onSubmit={handleSubmit} noValidate className="space-y-8">
                 
+                <RegistrationStepper
+                  steps={MTP_STEPS}
+                  current={regStep}
+                  onStepClick={goToMtpStep}
+                  draftSavedAt={draftSavedAt}
+                  onClearDraft={clearMtpDraft}
+                />
+
+                {/* STEP 1: Personal details */}
+                <div className={regStep === 0 ? "space-y-8" : "hidden"}>
                 {/* 1. Basic Personal Info (3 in a Row) */}
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
@@ -970,6 +1129,10 @@ function MTPPage() {
                   </div>
                 </div>
 
+                </div>
+
+                {/* STEP 2: Address & work */}
+                <div className={regStep === 1 ? "space-y-8" : "hidden"}>
                 {/* 2. Locality, Transport & Work Preferences (3 in a Row) */}
                 <div className="space-y-4 pt-6 border-t border-slate-100">
                   <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-primary flex items-center gap-2">
@@ -1246,6 +1409,27 @@ function MTPPage() {
                   </div>
                 </div>
 
+                </div>
+
+                {/* STEP 3: Appointment letter (auto-filled, print, sign, upload next) */}
+                {regStep === 2 && (
+                  <AppointmentLetterStep
+                    role="mtp"
+                    name={name}
+                    phone={phone}
+                    email={email}
+                    referenceNo={referenceNo}
+                    onReference={setReferenceNo}
+                  />
+                )}
+
+                {/* STEP 4: Documents + signed letter + terms + submit */}
+                <div className={regStep === 3 ? "space-y-8" : "hidden"}>
+                <SignedLetterTile
+                  file={signedLetter}
+                  onPick={(e) => handleFileUpload(e, setSignedLetter, setSignedLetterName)}
+                  onRemove={() => { setSignedLetter(""); setSignedLetterName(""); }}
+                />
                 {/* 4. Document Uploads & KYC Verification (3 in a Row on Desktop) */}
                 <div id="mtp-docs-section" className="space-y-4 pt-6 border-t border-slate-100">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
@@ -1482,6 +1666,18 @@ function MTPPage() {
                   </div>
                 </div>
 
+                {/* Terms & Conditions agreement */}
+                <div id="mtp-terms" className="pt-2">
+                  <StaffTermsAgreement
+                    checked={agreeTerms}
+                    attention={termsAttention && !agreeTerms}
+                    onChange={(v) => {
+                      setAgreeTerms(v);
+                      if (v) setTermsAttention(false);
+                    }}
+                  />
+                </div>
+
                 {/* Submit Action */}
                 <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
                   <div className="text-[11px] text-slate-400 max-w-md leading-relaxed">
@@ -1503,6 +1699,29 @@ function MTPPage() {
                       </>
                     )}
                   </button>
+                </div>
+                </div>
+
+                {/* Step navigation */}
+                <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
+                  {regStep > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => goToMtpStep(regStep - 1)}
+                      className="rounded-xl border border-slate-200 bg-white px-6 py-3 text-xs sm:text-sm font-bold text-slate-600 transition hover:bg-slate-50 cursor-pointer"
+                    >
+                      ← Back
+                    </button>
+                  ) : <span />}
+                  {regStep < 3 && (
+                    <button
+                      type="button"
+                      onClick={goNextMtpStep}
+                      className="inline-flex items-center gap-2 btn-gold px-9 py-3.5 text-sm font-bold shadow-lg shadow-gold/25 cursor-pointer hover:scale-[1.02] active:scale-[0.98] transition-all"
+                    >
+                      {["Next: Address & Work", "Next: Appointment Letter", "Next: Upload Documents"][regStep]} →
+                    </button>
+                  )}
                 </div>
               </form>
             </div>

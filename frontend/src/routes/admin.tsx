@@ -6,13 +6,14 @@ import { MonthlyLedgerRegisters } from "@/components/MonthlyLedgerRegisters";
 import { validateName, validatePhone, validateEmail, validateAddress, validateAadhaar, validatePAN, sanitizeIndianPhone, sanitizeName } from "@/lib/validation";
 import { downloadIdCardImage, getCleanIdCardDesignation } from "@/lib/idCardDownload";
 import { IdCardPreview } from "@/components/IdCardPreview";
+import { AdminStaffTerms } from "@/components/AdminStaffTerms";
 import logoAsset from "@/assets/amma-seva-logo.png";
 import {
   Trash2, RefreshCw, Mail, Phone, MapPin, ClipboardList,
   Users, Calendar, DollarSign, ShieldAlert, LogOut, CheckCircle2,
   XCircle, Edit3, Save, Check, LayoutDashboard, CalendarDays,
   UserCheck, MessageSquare, Sliders, Bell, Search, Plus, Send, TrendingDown,
-  ArrowUpRight, Star, BookOpen, HelpCircle, Menu, X, Image, Coins, Clock,
+  ArrowUpRight, Star, BookOpen, HelpCircle, Menu, X, Image, Coins, Clock, ScrollText,
   Briefcase, Car, Eye, MessageCircle, FileText, Sparkles,
   GraduationCap, CreditCard, ShieldCheck, FileCheck, User, ExternalLink,
   Gift, Copy, Share2, Heart, AlertTriangle, Zap, Navigation, Printer, Download, BadgeCheck,
@@ -344,7 +345,7 @@ function AdminPage() {
   const VALID_ADMIN_TABS = [
     "overview", "bookings", "accounts", "ledger", "invoices", "caregivers", "referrals", "mtps", "id-cards",
     "users", "services", "payments", "salaries", "notifications",
-    "enquiries", "blogs", "faqs", "gallery"
+    "enquiries", "blogs", "faqs", "gallery", "staff-terms"
   ] as const;
   type AdminTab = typeof VALID_ADMIN_TABS[number];
 
@@ -382,6 +383,7 @@ function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>(getInitialAdminTab);
   const [searchQuery, setSearchQuery] = useState("");
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  const [navFilter, setNavFilter] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -3391,19 +3393,26 @@ function AdminPage() {
     <div className="lg:h-screen lg:overflow-hidden bg-[#fafafc] text-slate-800 font-sans flex flex-col lg:flex-row">
 
       {/* LEFT SIDEBAR Layout */}
-      <aside className="w-full lg:w-64 xl:w-72 bg-[#1e2a5a] text-slate-100 border-b lg:border-b-0 lg:border-r border-[#1e2a5a]/10 flex flex-col shrink-0 lg:h-full lg:overflow-y-auto z-30 shadow-xl shadow-black/10">
+      <style>{`
+        .admin-nav-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.18) transparent; }
+        .admin-nav-scroll::-webkit-scrollbar { width: 6px; }
+        .admin-nav-scroll::-webkit-scrollbar-track { background: transparent; }
+        .admin-nav-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 999px; }
+        .admin-nav-scroll:hover::-webkit-scrollbar-thumb { background: rgba(201,162,76,0.55); }
+      `}</style>
+      <aside className="w-full lg:w-64 xl:w-[17rem] bg-gradient-to-b from-[#1b2656] to-[#121a3d] text-slate-100 border-b lg:border-b-0 lg:border-r border-white/5 flex flex-col shrink-0 lg:h-full lg:overflow-hidden z-30 shadow-2xl shadow-black/20">
 
         {/* Brand Header */}
-        <div className="px-6 py-4 lg:py-6 border-b border-white/10 flex items-center justify-between gap-3 bg-[#172147]">
+        <div className="px-5 py-4 lg:py-5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#c9a24c] to-[#f4d793] flex items-center justify-center font-bold text-xl text-[#1e2a5a] shadow-md shadow-black/20">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#c9a24c] to-[#f4d793] flex items-center justify-center font-black text-lg text-[#1e2a5a] shadow-lg shadow-black/30 ring-1 ring-white/20">
               A
             </div>
-            <div>
-              <span className="font-extrabold text-xl tracking-tight text-white font-display">
+            <div className="leading-tight">
+              <span className="font-extrabold text-lg tracking-tight text-white font-display">
                 Amma Seva
               </span>
-              <p className="text-[9px] text-[#c9a24c] tracking-widest uppercase font-bold">Systems admin</p>
+              <p className="text-[9px] text-[#c9a24c] tracking-[0.22em] uppercase font-bold">Admin Console</p>
             </div>
           </div>
           <button
@@ -3416,94 +3425,150 @@ function AdminPage() {
         </div>
 
         {/* Sidebar Nav Items and bottom components - collapses on mobile */}
-        <div className={`flex-col flex-1 lg:flex ${isMobileNavOpen ? "flex bg-[#1e2a5a]" : "hidden lg:flex"}`}>
-          <nav className="p-4 space-y-1.5 flex-1">
-            {[
-              { id: "overview", label: "Dashboard", icon: LayoutDashboard },
-              { id: "bookings", label: "Manage Bookings", icon: CalendarDays },
-              {
-                id: "accounts",
-                label: "Accounts",
-                icon: Landmark,
-                badge: bookings.filter(b => {
-                  const tot = Number(b.amount || 0);
-                  const isPaid = (b.paymentStatus || "").toLowerCase() === "paid" ||
-                    (b.balanceAmount !== undefined && Number(b.balanceAmount) <= 0 && tot > 0) ||
-                    (b.advancePaid !== undefined && Number(b.advancePaid) >= tot && tot > 0);
-                  return !isPaid && b.status !== "Cancelled";
-                }).length
-              },
-              {
-                id: "ledger",
-                label: "Financial Ledger",
-                icon: FileSpreadsheet,
-                badge: "3 Sheets"
-              },
-              { id: "invoices", label: "Invoices & Billing", icon: Receipt },
-              { id: "caregivers", label: "Employees & Staff", icon: UserCheck },
-              { id: "id-cards", label: "Staff ID Cards", icon: CreditCard, badge: idCards.length },
-              { id: "referrals", label: "Referral Network", icon: Gift, badge: referralsData?.summary?.totalPending || 0 },
-              { id: "mtps", label: "MTP Registrations", icon: Briefcase, badge: mtps.filter(m => m.status === "Pending").length },
-              { id: "users", label: "All Users", icon: Users },
-              { id: "services", label: "Services", icon: Sliders },
-              { id: "payments", label: "Payment Status", icon: DollarSign },
-              { id: "salaries", label: "Staff Salaries", icon: Coins },
-              { id: "notifications", label: "Alert Notifications", icon: Bell },
-              { id: "enquiries", label: "Customer Leads", icon: MessageSquare },
-              { id: "blogs", label: "Health Blogs", icon: BookOpen },
-              { id: "faqs", label: "Manage FAQs", icon: HelpCircle },
-              { id: "gallery", label: "Photo Gallery", icon: Image }
-            ].map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              const pendingCount = (item as any).badge || 0;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setActiveTab(item.id as any);
-                    setIsMobileNavOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-4 py-3 text-sm font-semibold transition-all cursor-pointer ${isActive
-                      ? "bg-white/10 text-[#c9a24c] border-l-4 border-[#c9a24c] rounded-r-xl rounded-l-none pl-3"
-                      : "text-slate-300 hover:bg-white/5 hover:text-white rounded-xl"
-                    }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <Icon className={`h-4.5 w-4.5 ${isActive ? "text-[#c9a24c]" : "text-slate-400"}`} />
-                    {item.label}
+        <div className={`flex-col flex-1 min-h-0 lg:flex ${isMobileNavOpen ? "flex" : "hidden lg:flex"}`}>
+          {(() => {
+            const unpaidCount = bookings.filter(b => {
+              const tot = Number(b.amount || 0);
+              const isPaid = (b.paymentStatus || "").toLowerCase() === "paid" ||
+                (b.balanceAmount !== undefined && Number(b.balanceAmount) <= 0 && tot > 0) ||
+                (b.advancePaid !== undefined && Number(b.advancePaid) >= tot && tot > 0);
+              return !isPaid && b.status !== "Cancelled";
+            }).length;
+            const groups: { title: string; items: { id: string; label: string; icon: any; badge?: number | string }[] }[] = [
+              { title: "Overview", items: [
+                { id: "overview", label: "Dashboard", icon: LayoutDashboard },
+              ] },
+              { title: "Operations", items: [
+                { id: "bookings", label: "Manage Bookings", icon: CalendarDays },
+                { id: "enquiries", label: "Customer Leads", icon: MessageSquare },
+                { id: "notifications", label: "Alert Notifications", icon: Bell },
+              ] },
+              { title: "Finance", items: [
+                { id: "accounts", label: "Accounts", icon: Landmark, badge: unpaidCount },
+                { id: "ledger", label: "Financial Ledger", icon: FileSpreadsheet },
+                { id: "invoices", label: "Invoices & Billing", icon: Receipt },
+                { id: "payments", label: "Payment Status", icon: DollarSign },
+                { id: "salaries", label: "Staff Salaries", icon: Coins },
+              ] },
+              { title: "People", items: [
+                { id: "caregivers", label: "Employees & Staff", icon: UserCheck },
+                { id: "id-cards", label: "Staff ID Cards", icon: CreditCard, badge: idCards.length },
+                { id: "mtps", label: "MTP Registrations", icon: Briefcase, badge: mtps.filter(m => m.status === "Pending").length },
+                { id: "users", label: "All Users", icon: Users },
+                { id: "referrals", label: "Referral Network", icon: Gift, badge: referralsData?.summary?.totalPending || 0 },
+                { id: "staff-terms", label: "Staff Terms", icon: ScrollText },
+              ] },
+              { title: "Content", items: [
+                { id: "services", label: "Services", icon: Sliders },
+                { id: "blogs", label: "Health Blogs", icon: BookOpen },
+                { id: "faqs", label: "Manage FAQs", icon: HelpCircle },
+                { id: "gallery", label: "Photo Gallery", icon: Image },
+              ] },
+            ];
+            const q = navFilter.trim().toLowerCase();
+            const visible = groups
+              .map((g) => ({ ...g, items: q ? g.items.filter((it) => it.label.toLowerCase().includes(q)) : g.items }))
+              .filter((g) => g.items.length > 0);
+            return (
+              <>
+                {/* Menu search */}
+                <div className="px-4 pt-4 pb-2 shrink-0">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={navFilter}
+                      onChange={(e) => setNavFilter(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setNavFilter("");
+                        if (e.key === "Enter" && visible[0]?.items[0]) {
+                          setActiveTab(visible[0].items[0].id as any);
+                          setNavFilter("");
+                          setIsMobileNavOpen(false);
+                        }
+                      }}
+                      placeholder="Search menu..."
+                      aria-label="Search admin menu"
+                      className="w-full pl-9 pr-8 py-2 text-[13px] rounded-xl bg-white/[0.07] border border-white/10 text-white placeholder:text-slate-400 outline-none focus:bg-white/10 focus:border-[#c9a24c]/60 transition-colors"
+                    />
+                    {navFilter && (
+                      <button
+                        type="button"
+                        onClick={() => setNavFilter("")}
+                        aria-label="Clear menu search"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
-                  {pendingCount > 0 && (
-                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500 text-white shadow-xs">
-                      {pendingCount}
-                    </span>
+                </div>
+
+                <nav className="admin-nav-scroll px-3 pt-2 pb-3 flex-1 min-h-0 lg:overflow-y-auto space-y-4">
+                  {visible.length === 0 && (
+                    <p className="px-3 py-6 text-center text-xs text-slate-400">No menu item matches "{navFilter}"</p>
                   )}
-                </button>
-              );
-            })}
-          </nav>
+                  {visible.map((group) => (
+                    <div key={group.title}>
+                      <p className="px-3 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">{group.title}</p>
+                      <div className="space-y-0.5">
+                        {group.items.map((item) => {
+                          const Icon = item.icon;
+                          const isActive = activeTab === item.id;
+                          const badge = item.badge || 0;
+                          return (
+                            <button
+                              key={item.id}
+                              onClick={() => {
+                                setActiveTab(item.id as any);
+                                setIsMobileNavOpen(false);
+                              }}
+                              className={`group relative w-full flex items-center justify-between gap-3 pl-3 pr-2.5 py-2 rounded-xl text-[13.5px] font-semibold transition-all cursor-pointer ${isActive
+                                  ? "bg-gradient-to-r from-[#c9a24c]/20 to-[#c9a24c]/5 text-white"
+                                  : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                                }`}
+                            >
+                              {isActive && <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-[#c9a24c]" />}
+                              <span className="flex items-center gap-3 min-w-0">
+                                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${isActive ? "bg-[#c9a24c] text-[#1e2a5a] shadow-md shadow-black/20" : "bg-white/[0.06] text-slate-400 group-hover:text-slate-100"}`}>
+                                  <Icon className="h-4 w-4" />
+                                </span>
+                                <span className="truncate">{item.label}</span>
+                              </span>
+                              {badge ? (
+                                <span className={`min-w-[22px] text-center px-1.5 py-0.5 text-[10px] font-bold rounded-full ${isActive ? "bg-[#c9a24c] text-[#1e2a5a]" : "bg-amber-500/90 text-white"}`}>
+                                  {badge}
+                                </span>
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </nav>
+              </>
+            );
+          })()}
 
-          {/* Status Indicators & Sign Out bottom */}
-          <div className="p-4 border-t border-white/10 space-y-4">
-            <div className="bg-white/5 rounded-xl p-3.5 border border-white/10 text-xs space-y-2">
-              <div className="flex justify-between items-center">
-                <span className="text-slate-400">MySQL Database</span>
-                <span className="text-[#59e3a6] font-bold flex items-center gap-1">
-                  <Check className="h-3 w-3" /> Live
+          {/* Status + Sign Out (always visible, never scrolls away) */}
+          <div className="p-3 border-t border-white/10 space-y-2.5 shrink-0 bg-black/10">
+            <div className="flex items-center justify-between rounded-xl bg-white/5 border border-white/10 px-3 py-2 text-[11px]">
+              <span className="flex items-center gap-2 text-slate-300 font-medium">
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-[#59e3a6] opacity-60 animate-ping"></span>
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-[#59e3a6]"></span>
                 </span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-slate-400">Environment</span>
-                <span className="font-semibold text-white">Production</span>
-              </div>
+                Database live
+              </span>
+              <span className="font-semibold text-slate-400">Production</span>
             </div>
-
             <button
               onClick={handleLogout}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-rose-500/20 bg-rose-500/10 hover:bg-rose-500 hover:text-white text-rose-300 text-xs font-bold transition-all cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-xl border border-rose-400/20 bg-rose-500/10 hover:bg-rose-500 hover:text-white text-rose-300 text-xs font-bold transition-all cursor-pointer"
             >
               <LogOut className="h-4 w-4" />
-              Sign Out Session
+              Sign Out
             </button>
           </div>
         </div>
@@ -10029,6 +10094,7 @@ function AdminPage() {
                     </div>
                   </div>
                 )}
+                {activeTab === "staff-terms" && <AdminStaffTerms />}
                 {activeTab === "faqs" && (
                   <div className="space-y-6">
                     <div className="flex justify-between items-center bg-white border border-slate-200/80 rounded-2xl p-6 shadow-md shadow-slate-100/40 premium-card">

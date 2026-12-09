@@ -281,12 +281,13 @@ export async function generateVerificationCardBlob(data: VerificationCardData): 
 
   // Signature: the supplied image, same aspect ratio, white background dropped with multiply
   // (strokes occupy roughly x 235-1190, y 110-1060 of the 1254px square)
-  const sx = 225, sy = 100, sw = 975, sh = 970;
-  const dh = 140;
+  const sx = 238, sy = 108, sw = 960, sh = 960;
+  const dh = 146;
   const dw = dh * (sw / sh);
   ctx.save();
   ctx.globalCompositeOperation = "multiply";
-  ctx.drawImage(signature, sx, sy, sw, sh, 672 - dw / 2, 1124, dw, dh);
+  // drawn twice so the thin hairline strokes (bottom loop, tail) stay clearly visible on phone screens
+  for (let i = 0; i < 2; i++) ctx.drawImage(signature, sx, sy, sw, sh, 672 - dw / 2, 1121, dw, dh);
   ctx.restore();
 
   return new Promise((resolve, reject) => {

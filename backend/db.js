@@ -653,6 +653,24 @@ const DEFAULT_MOCK_DATA = {
   ]
 }
 
+// Terms & Conditions every Nurse / Caregiver / MTP accepts when registering (editable by the admin)
+const DEFAULT_STAFF_TERMS = [
+  'All information and documents submitted by you are true, accurate, and valid.',
+  'Amma Seva reserves the right to verify your identity, qualifications, experience, and other supporting documents.',
+  'You are registered as an independent service provider and not as an employee of Amma Seva.',
+  'You shall provide services professionally, ethically, and with respect for every client.',
+  "You shall provide nursing or caregiving services only within your qualifications and as per the treating doctor's prescription and instructions.",
+  'You shall maintain the confidentiality and privacy of all client information.',
+  'You shall report on time for assigned bookings and promptly inform Amma Seva in case of any delay or inability to attend.',
+  'You shall not demand or accept additional payments directly from clients unless authorized by Amma Seva.',
+  'You shall not directly engage with or continue providing services to Amma Seva clients outside the platform without prior written permission.',
+  'Any misconduct, negligence, abuse, harassment, fraud, submission of false documents, repeated cancellations, or violation of these Terms may result in suspension or permanent termination of your registration.',
+  'Payments will be processed by Amma Seva as per the applicable payment policy after successful completion of eligible services.',
+  'Amma Seva reserves the right to modify these Terms & Conditions at any time. Continued use of the platform constitutes acceptance of the revised Terms.',
+  'Any disputes shall be subject to the jurisdiction of the competent courts where Amma Seva is registered.',
+  'By clicking "Register", you confirm that you have read, understood, and agreed to these Terms & Conditions.'
+]
+
 // Initialize JSON database with default template
 let jsonDbInitialized = false
 const initJSONDb = () => {
@@ -701,6 +719,11 @@ const initJSONDb = () => {
         modified = true;
       }
       if (!data.faqs || data.faqs.length === 0) { data.faqs = DEFAULT_MOCK_DATA.faqs; modified = true }
+      if (!Array.isArray(data.staffTerms)) {
+        const now = new Date().toISOString()
+        data.staffTerms = DEFAULT_STAFF_TERMS.map((body, i) => ({ id: i + 1, body, position: i + 1, createdAt: now, updatedAt: now }))
+        modified = true
+      }
       if (!data.employees || !Array.isArray(data.employees) || data.employees.length === 0) {
         data.employees = JSON.parse(JSON.stringify(DEFAULT_MOCK_DATA.employees));
         modified = true;
@@ -1047,6 +1070,15 @@ const migrateLegacyStaffIds = (data) => {
   return changed
 }
 
+// The reference number printed on the appointment letter becomes the Employee ID (when it is still free)
+const pickStaffEmployeeId = (row, category, usedIds, reservedRefs) => {
+  const ref = String(row.referenceNo || '').trim()
+  const p = parseStaffEmployeeId(ref)
+  const key = String(category || '').toUpperCase()
+  if (p && p.key === key && !(usedIds || []).includes(ref)) return ref
+  return generateNextStaffEmployeeId(category, [...(usedIds || []), ...(reservedRefs || [])])
+}
+
 // Helper to generate next sequential Employee ID: AS/[CODE]/[YEAR]/[00001]
 export const generateNextStaffEmployeeId = (category = 'CGV', existingIds = []) => {
   const raw = String(category || 'CGV').toUpperCase().trim()
@@ -1325,6 +1357,37 @@ export const db = {
         `)
 
         await connection.query(`
+          CREATE TABLE IF NOT EXISTS staff_references (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            category VARCHAR(10) NOT NULL,
+            referenceNo VARCHAR(60) NOT NULL UNIQUE,
+            phone VARCHAR(20) NOT NULL,
+            email VARCHAR(255) DEFAULT '',
+            createdAt VARCHAR(255) NOT NULL
+          )
+        `)
+        const [staffTermsExists] = await connection.query("SHOW TABLES LIKE 'staff_terms'")
+        await connection.query(`
+          CREATE TABLE IF NOT EXISTS staff_terms (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            body TEXT NOT NULL,
+            position INT NOT NULL DEFAULT 0,
+            createdAt VARCHAR(255) NOT NULL,
+            updatedAt VARCHAR(255) NOT NULL
+          )
+        `)
+        if (staffTermsExists.length === 0) {
+          // first run only: seed the standard clauses (an admin who later deletes them all is not re-seeded)
+          const seedAt = new Date().toISOString()
+          for (let i = 0; i < DEFAULT_STAFF_TERMS.length; i++) {
+            await connection.query(
+              'INSERT INTO staff_terms (body, position, createdAt, updatedAt) VALUES (?, ?, ?, ?)',
+              [DEFAULT_STAFF_TERMS[i], i + 1, seedAt, seedAt]
+            )
+          }
+        }
+
+        await connection.query(`
           CREATE TABLE IF NOT EXISTS mtps (
             id INT AUTO_INCREMENT PRIMARY KEY,
             name VARCHAR(255) NOT NULL,
@@ -1423,6 +1486,18 @@ export const db = {
         } catch (e) {}
         try {
           await connection.query(`ALTER TABLE caregivers ADD COLUMN pan LONGTEXT`)
+        } catch (e) {}
+        try {
+          await connection.query(`ALTER TABLE caregivers ADD COLUMN referenceNo VARCHAR(100)`)
+        } catch (e) {}
+        try {
+          await connection.query(`ALTER TABLE caregivers ADD COLUMN appointmentLetter LONGTEXT`)
+        } catch (e) {}
+        try {
+          await connection.query(`ALTER TABLE mtps ADD COLUMN referenceNo VARCHAR(100)`)
+        } catch (e) {}
+        try {
+          await connection.query(`ALTER TABLE mtps ADD COLUMN appointmentLetter LONGTEXT`)
         } catch (e) {}
         try {
           await connection.query(`ALTER TABLE caregivers ADD COLUMN certificates LONGTEXT`)
@@ -3170,7 +3245,11 @@ export const db = {
       }
       if (row.employeeId) return row.employeeId
       const [idRows] = await pool.query(`SELECT employeeId FROM ${table} WHERE employeeId IS NOT NULL`)
-      const employeeId = generateNextStaffEmployeeId(categoryOf(row), idRows.map(r => r.employeeId))
+      const [refA] = await pool.query('SELECT referenceNo FROM caregivers WHERE referenceNo IS NOT NULL AND id <> ?', [table === 'caregivers' ? Number(id) : 0])
+      const [refB] = await pool.query('SELECT referenceNo FROM mtps WHERE referenceNo IS NOT NULL AND id <> ?', [table === 'mtps' ? Number(id) : 0])
+      const [refC] = await pool.query('SELECT referenceNo FROM staff_references')
+      const reserved = [...refA, ...refB, ...refC].map(r => r.referenceNo).filter(Boolean)
+      const employeeId = pickStaffEmployeeId(row, categoryOf(row), idRows.map(r => r.employeeId), reserved)
       await pool.query(`UPDATE ${table} SET employeeId = ? WHERE id = ?`, [employeeId, Number(id)])
       return employeeId
     }
@@ -3191,7 +3270,12 @@ export const db = {
       changed = true
     }
     if (!row.employeeId) {
-      row.employeeId = generateNextStaffEmployeeId(categoryOf(row), list.map(r => r.employeeId).filter(Boolean))
+      const reserved = [...(data.caregivers || []), ...(data.mtps || [])]
+        .filter(r => r !== row)
+        .map(r => r.referenceNo)
+        .concat((data.staffReferences || []).map(r => r.referenceNo))
+        .filter(Boolean)
+      row.employeeId = pickStaffEmployeeId(row, categoryOf(row), list.map(r => r.employeeId).filter(Boolean), reserved)
       changed = true
     }
     if (changed) await writeJSONDb(data)
@@ -3736,6 +3820,165 @@ export const db = {
       }
       return null
     }
+  },
+
+  // ---- Appointment-letter reference numbers (reference no. = the future Employee ID) ----
+  // Reserves AS/CG|NS|MTP/year/number for a person who is still registering (same phone -> same number)
+  reserveStaffReference: async (category, phone, email = '') => {
+    const cat = ['CGV', 'NUR', 'MTP'].includes(category) ? category : 'CGV'
+    const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10)
+    const now = new Date().toISOString()
+    const cutoff = Date.now() - 90 * 24 * 3600 * 1000
+    if (useMySQL) {
+      await pool.query('DELETE FROM staff_references WHERE createdAt < ?', [new Date(cutoff).toISOString()])
+      const [mine] = await pool.query('SELECT * FROM staff_references WHERE phone = ?', [cleanPhone])
+      if (mine[0]) {
+        const p = parseStaffEmployeeId(mine[0].referenceNo)
+        if (p && p.key === cat && p.year === String(new Date().getFullYear())) return mine[0].referenceNo
+        await pool.query('DELETE FROM staff_references WHERE phone = ?', [cleanPhone])
+      }
+      const [a] = await pool.query('SELECT employeeId, referenceNo FROM caregivers')
+      const [b] = await pool.query('SELECT employeeId, referenceNo FROM mtps')
+      const [c] = await pool.query('SELECT referenceNo FROM staff_references')
+      const taken = [...a, ...b, ...c].flatMap(r => [r.employeeId, r.referenceNo]).filter(Boolean)
+      const referenceNo = generateNextStaffEmployeeId(cat, taken)
+      await pool.query('INSERT INTO staff_references (category, referenceNo, phone, email, createdAt) VALUES (?, ?, ?, ?, ?)', [cat, referenceNo, cleanPhone, email, now])
+      return referenceNo
+    }
+    const data = await readJSONDb()
+    data.staffReferences = (data.staffReferences || []).filter(r => Date.parse(r.createdAt) >= cutoff)
+    const mine = data.staffReferences.find(r => r.phone === cleanPhone)
+    if (mine) {
+      const p = parseStaffEmployeeId(mine.referenceNo)
+      if (p && p.key === cat && p.year === String(new Date().getFullYear())) {
+        await writeJSONDb(data)
+        return mine.referenceNo
+      }
+      data.staffReferences = data.staffReferences.filter(r => r.phone !== cleanPhone)
+    }
+    const taken = [...(data.caregivers || []), ...(data.mtps || [])].flatMap(r => [r.employeeId, r.referenceNo])
+      .concat(data.staffReferences.map(r => r.referenceNo)).filter(Boolean)
+    const referenceNo = generateNextStaffEmployeeId(cat, taken)
+    data.staffReferences.push({ category: cat, referenceNo, phone: cleanPhone, email, createdAt: now })
+    await writeJSONDb(data)
+    return referenceNo
+  },
+
+  // Returns the reference number when it was reserved for this phone and matches one of the allowed categories
+  claimStaffReference: async (referenceNo, phone, allowedCategories) => {
+    const ref = String(referenceNo || '').trim()
+    const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10)
+    if (!ref) return ''
+    let row
+    if (useMySQL) {
+      const [rows] = await pool.query('SELECT * FROM staff_references WHERE referenceNo = ?', [ref])
+      row = rows[0]
+    } else {
+      const data = await readJSONDb()
+      row = (data.staffReferences || []).find(r => r.referenceNo === ref)
+    }
+    if (!row || row.phone !== cleanPhone || !allowedCategories.includes(row.category)) return ''
+    return ref
+  },
+
+  // Stores the reference number and the signed appointment letter on the new staff record
+  attachStaffRegistration: async (source, id, { referenceNo = '', appointmentLetter = '' }) => {
+    const table = source === 'mtps' ? 'mtps' : 'caregivers'
+    if (useMySQL) {
+      await pool.query(`UPDATE ${table} SET referenceNo = ?, appointmentLetter = ? WHERE id = ?`, [referenceNo || null, appointmentLetter || null, Number(id)])
+      if (referenceNo) await pool.query('DELETE FROM staff_references WHERE referenceNo = ?', [referenceNo])
+      return true
+    }
+    const data = await readJSONDb()
+    const row = (data[table] || []).find(r => r.id === Number(id))
+    if (!row) return false
+    if (referenceNo) row.referenceNo = referenceNo
+    if (appointmentLetter) row.appointmentLetter = appointmentLetter
+    if (referenceNo) data.staffReferences = (data.staffReferences || []).filter(r => r.referenceNo !== referenceNo)
+    await writeJSONDb(data)
+    return true
+  },
+
+  // ---- Staff (Nurse / Caregiver / MTP) Terms & Conditions ----
+  getStaffTerms: async () => {
+    if (useMySQL) {
+      const [rows] = await pool.query('SELECT * FROM staff_terms ORDER BY position ASC, id ASC')
+      return rows
+    }
+    const data = await readJSONDb()
+    return (data.staffTerms || []).slice().sort((a, b) => (a.position - b.position) || (a.id - b.id))
+  },
+
+  addStaffTerm: async (body) => {
+    const now = new Date().toISOString()
+    if (useMySQL) {
+      const [[m]] = await pool.query('SELECT COALESCE(MAX(position), 0) AS maxPos FROM staff_terms')
+      const position = Number(m.maxPos) + 1
+      const [result] = await pool.query(
+        'INSERT INTO staff_terms (body, position, createdAt, updatedAt) VALUES (?, ?, ?, ?)',
+        [body, position, now, now]
+      )
+      return { id: result.insertId, body, position, createdAt: now, updatedAt: now }
+    }
+    const data = await readJSONDb()
+    if (!Array.isArray(data.staffTerms)) data.staffTerms = []
+    const item = {
+      id: data.staffTerms.length ? Math.max(...data.staffTerms.map(t => t.id)) + 1 : 1,
+      body,
+      position: data.staffTerms.length ? Math.max(...data.staffTerms.map(t => t.position || 0)) + 1 : 1,
+      createdAt: now,
+      updatedAt: now
+    }
+    data.staffTerms.push(item)
+    await writeJSONDb(data)
+    return item
+  },
+
+  updateStaffTerm: async (id, body) => {
+    const now = new Date().toISOString()
+    if (useMySQL) {
+      const [result] = await pool.query('UPDATE staff_terms SET body = ?, updatedAt = ? WHERE id = ?', [body, now, Number(id)])
+      if (!result.affectedRows) return null
+      const [rows] = await pool.query('SELECT * FROM staff_terms WHERE id = ?', [Number(id)])
+      return rows[0] || null
+    }
+    const data = await readJSONDb()
+    const item = (data.staffTerms || []).find(t => t.id === Number(id))
+    if (!item) return null
+    item.body = body
+    item.updatedAt = now
+    await writeJSONDb(data)
+    return item
+  },
+
+  deleteStaffTerm: async (id) => {
+    if (useMySQL) {
+      const [result] = await pool.query('DELETE FROM staff_terms WHERE id = ?', [Number(id)])
+      return result.affectedRows > 0
+    }
+    const data = await readJSONDb()
+    const before = (data.staffTerms || []).length
+    data.staffTerms = (data.staffTerms || []).filter(t => t.id !== Number(id))
+    if (data.staffTerms.length === before) return false
+    await writeJSONDb(data)
+    return true
+  },
+
+  // ids = every clause id in the new display order
+  reorderStaffTerms: async (ids) => {
+    if (useMySQL) {
+      for (let i = 0; i < ids.length; i++) {
+        await pool.query('UPDATE staff_terms SET position = ? WHERE id = ?', [i + 1, Number(ids[i])])
+      }
+      return true
+    }
+    const data = await readJSONDb()
+    ids.forEach((id, i) => {
+      const item = (data.staffTerms || []).find(t => t.id === Number(id))
+      if (item) item.position = i + 1
+    })
+    await writeJSONDb(data)
+    return true
   },
 
   deleteFaq: async (id) => {

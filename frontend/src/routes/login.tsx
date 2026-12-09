@@ -9,6 +9,15 @@ import {
   ShieldCheck, Car, Heart, ChevronRight, Check, MapPin, Award, Clock, Gift,
   Camera, FileText, UploadCloud
 } from "lucide-react";
+import { StaffTermsAgreement } from "@/components/StaffTermsAgreement";
+import { StaffTermsModal } from "@/components/StaffTermsModal";
+import { RegistrationStepper } from "@/components/RegistrationStepper";
+import { AppointmentLetterStep } from "@/components/AppointmentLetterStep";
+import { SignedLetterTile } from "@/components/SignedLetterTile";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/registrationDraft";
+
+const STAFF_DRAFT_KEY = "ammaseva_reg_draft_staff";
+const STAFF_STEPS = ["Personal Details", "Address & Work", "Appointment Letter", "Documents"];
 
 const INDIAN_STATES = [
   "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", 
@@ -117,6 +126,11 @@ function LoginPage() {
   const [googleMapLocation, setGoogleMapLocation] = useState("");
   const [isFetchingLocation, setIsFetchingLocation] = useState(false);
   const [agreeTerms, setAgreeTerms] = useState(false);
+  // staff registration wizard: 0 personal, 1 address, 2 appointment letter, 3 documents
+  const [regStep, setRegStep] = useState(0);
+  const [referenceNo, setReferenceNo] = useState("");
+  const [signedLetterFile, setSignedLetterFile] = useState("");
+  const [draftSavedAt, setDraftSavedAt] = useState(0);
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [registrationSuccessData, setRegistrationSuccessData] = useState<{
     name: string;
@@ -153,7 +167,7 @@ function LoginPage() {
     fetchServices().then((list) => {
       setServicesList(list);
       if (list.length > 0) {
-        setSpecialty(list[0].title);
+        setSpecialty((cur) => (list.some((s) => s.title === cur) ? cur : list[0].title));
       }
     }).catch(() => {});
   }, []);
@@ -175,7 +189,97 @@ function LoginPage() {
     setExperienceCertificateFile("");
     setPoliceVerificationFile("");
     setAdditionalCertificatesFile("");
+    setSignedLetterFile("");
+    setRegStep(0);
+    setReferenceNo("");
   }, [mode, role]);
+
+  // Staff registration draft: restore when the staff form opens, save while typing
+  useEffect(() => {
+    if (mode !== "register" || role !== "caretaker") return;
+    const d = loadDraft<Record<string, any>>(STAFF_DRAFT_KEY);
+    if (!d) return;
+    const v = d.values || {};
+    if (v.name) setName(v.name);
+    if (v.email) setEmail(v.email);
+    if (v.phone) setPhone(v.phone);
+    if (v.designation) setDesignation(v.designation);
+    if (v.specialty) setSpecialty(v.specialty);
+    if (v.experience) setExperience(v.experience);
+    if (v.staffCategory === "NUR" || v.staffCategory === "CGV") setStaffCategory(v.staffCategory);
+    if (v.experienceDetails) setExperienceDetails(v.experienceDetails);
+    if (v.workingLocations) setWorkingLocations(v.workingLocations);
+    if (v.availableTimings) setAvailableTimings(v.availableTimings);
+    if (v.stateName) setStateName(v.stateName);
+    if (v.cityName) setCityName(v.cityName);
+    if (v.googleMapLocation) setGoogleMapLocation(v.googleMapLocation);
+    if (v.referredBy) setReferredBy((cur) => cur || v.referredBy);
+    if (v.referenceNo) setReferenceNo(v.referenceNo);
+    setRegStep(Math.min(3, Math.max(0, Number(d.step) || 0)));
+    setDraftSavedAt(d.savedAt);
+  }, [mode, role]);
+
+  useEffect(() => {
+    if (mode !== "register" || role !== "caretaker" || authStep !== "email") return;
+    if (!name && !email && !phone && regStep === 0) return;
+    const t = setTimeout(() => {
+      setDraftSavedAt(
+        saveDraft(STAFF_DRAFT_KEY, {
+          name, email, phone, designation, specialty, experience, staffCategory, experienceDetails,
+          workingLocations, availableTimings, stateName, cityName, googleMapLocation, referredBy, referenceNo,
+        }, regStep)
+      );
+    }, 400);
+    return () => clearTimeout(t);
+  }, [mode, role, authStep, regStep, name, email, phone, designation, specialty, experience, staffCategory, experienceDetails, workingLocations, availableTimings, stateName, cityName, googleMapLocation, referredBy, referenceNo]);
+
+  const clearStaffDraft = () => {
+    clearDraft(STAFF_DRAFT_KEY);
+    setDraftSavedAt(0);
+    setName(""); setEmail(""); setPhone("");
+    setExperienceDetails(""); setWorkingLocations(""); setAvailableTimings("");
+    setStateName(""); setCityName(""); setGoogleMapLocation("");
+    setReferenceNo(""); setSignedLetterFile(""); setRegStep(0);
+  };
+
+  // Per-step checks of the staff wizard (the final submit re-checks everything)
+  const validateStaffStep = (step: number): string | null => {
+    if (step === 0) {
+      const nameErr = validateName(name, "Full name");
+      if (nameErr) return nameErr;
+      const emailErr = validateEmail(email.toLowerCase().trim(), true, "Email address");
+      if (emailErr) return emailErr;
+      const phoneErr = validatePhone(phone.replace(/\D/g, "").slice(-10), "Phone number");
+      if (phoneErr) return phoneErr;
+      if (!experienceDetails.trim() || experienceDetails.trim().length < 5) return "Please provide a brief description of your caregiving/nursing experience (at least 5 characters).";
+      if (!workingLocations.trim() || workingLocations.trim().length < 3) return "Please enter preferred working locations/localities.";
+      if (!availableTimings.trim()) return "Please enter your available timings (e.g. 12hr Day Shift / 24hr Live-in).";
+    }
+    if (step === 1) {
+      if (!stateName.trim()) return "Please select your State.";
+      if (!cityName.trim() || cityName.trim().length < 2) return "Please enter your City (e.g. Hyderabad).";
+    }
+    if (step === 2) {
+      if (!referenceNo) return "Your reference number is still being prepared. Please wait a moment or press Retry.";
+    }
+    return null;
+  };
+
+  const goToStaffStep = (target: number) => {
+    setError(null);
+    setRegStep(target);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const goNextStaffStep = () => {
+    const problem = validateStaffStep(regStep);
+    if (problem) {
+      setError(problem);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    goToStaffStep(regStep + 1);
+  };
 
   // Check referral params & redirects if already logged in
   useEffect(() => {
@@ -220,6 +324,11 @@ function LoginPage() {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
+
+    if (mode === "register" && role === "caretaker" && authStep === "email" && regStep < 3) {
+      goNextStaffStep();
+      return;
+    }
 
     if (mode === "register") {
       if (authStep === "email") {
@@ -273,6 +382,7 @@ function LoginPage() {
             ["Qualification Certificate", certificateFile, isNurse],
             ["Police Verification Certificate", policeVerificationFile, true],
             ["Experience Certificate", isNurse ? experienceCertificateFile : "", isNurse],
+            ["Signed Appointment Letter", signedLetterFile, true],
           ];
           const missing = documents.filter(([, file, required]) => required && !file).map(([label]) => label);
           if (missing.length) {
@@ -402,6 +512,8 @@ function LoginPage() {
             experienceCertificate: staffCategory === "NUR" ? experienceCertificateFile : "",
             policeVerification: policeVerificationFile,
             additionalCertificates: additionalCertificatesFile,
+            appointmentLetter: signedLetterFile,
+            referenceNo,
             referredBy: referredBy.trim().toUpperCase(),
             otp: cleanOtp
           };
@@ -420,6 +532,8 @@ function LoginPage() {
             })
             .then((data) => {
               if (data.success) {
+                clearDraft(STAFF_DRAFT_KEY);
+                setDraftSavedAt(0);
                 setRegistrationSuccessData({
                   name: name.trim(),
                   email: email.toLowerCase().trim(),
@@ -825,9 +939,18 @@ function LoginPage() {
                   </form>
                 </div>
               ) : (
-              <form onSubmit={handleSubmit} className="space-y-3.5">
+              <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
+                <RegistrationStepper
+                  steps={STAFF_STEPS}
+                  current={regStep}
+                  onStepClick={goToStaffStep}
+                  draftSavedAt={draftSavedAt}
+                  onClearDraft={clearStaffDraft}
+                />
                 <div className="space-y-3">
-                  
+
+                  {/* STEP 1: Personal details */}
+                  <div className={regStep === 0 ? "space-y-3" : "hidden"}>
                   {/* Referral Code Banner */}
                   {isReferralLocked ? (
                     <div className="bg-gradient-to-r from-[#1e2a5a] via-[#24356e] to-[#1e2a5a] border border-[#c9a24c]/40 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm text-white">
@@ -1110,6 +1233,10 @@ function LoginPage() {
                     </div>
                   </div>
 
+                  </div>
+
+                  {/* STEP 2: Address & work */}
+                  <div className={regStep === 1 ? "space-y-3" : "hidden"}>
                   {/* Section 2: Location & GPS Geolocation */}
                   <div className="rounded-xl border border-slate-200/80 p-3 sm:p-3.5 bg-slate-50/70 space-y-2.5">
                     <div className="text-xs font-bold text-[#1e2a5a] uppercase tracking-wider flex items-center gap-1.5 border-b border-slate-200/60 pb-1.5">
@@ -1183,6 +1310,27 @@ function LoginPage() {
                     </div>
                   </div>
 
+                  </div>
+
+                  {/* STEP 3: Appointment letter (auto-filled, print, sign, upload next) */}
+                  {regStep === 2 && (
+                    <AppointmentLetterStep
+                      role={staffCategory === "NUR" ? "nurse" : "caregiver"}
+                      name={name}
+                      phone={phone}
+                      email={email}
+                      referenceNo={referenceNo}
+                      onReference={setReferenceNo}
+                    />
+                  )}
+
+                  {/* STEP 4: Documents (+ signed letter) */}
+                  <div className={regStep === 3 ? "space-y-3" : "hidden"}>
+                  <SignedLetterTile
+                    file={signedLetterFile}
+                    onPick={(e) => handleFileChange(e, setSignedLetterFile)}
+                    onRemove={() => setSignedLetterFile("")}
+                  />
                   {/* Section 3: KYC Verification Upload Tiles (4 Columns on Desktop) */}
                   <div className="rounded-xl border border-slate-200/80 p-3 sm:p-3.5 bg-slate-50/70 space-y-2.5">
                     <div className="flex items-center justify-between border-b border-slate-200/60 pb-1.5">
@@ -1340,30 +1488,15 @@ function LoginPage() {
                     </div>
                   </div>
 
+                  </div>
+
                 </div>
 
-                {/* Terms Checkbox */}
-                <div className="pt-1 flex justify-center">
-                  <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-600 font-medium select-none">
-                    <input
-                      type="checkbox"
-                      required
-                      checked={agreeTerms}
-                      onChange={(e) => setAgreeTerms(e.target.checked)}
-                      className="h-3.5 w-3.5 rounded border-slate-300 text-[#1e2a5a] focus:ring-[#c9a24c] cursor-pointer"
-                    />
-                    <span>
-                      I agree to the{" "}
-                      <button
-                        type="button"
-                        onClick={() => setShowTermsModal(true)}
-                        className="text-gold font-bold hover:underline cursor-pointer inline focus:outline-none"
-                      >
-                        Terms of Service &amp; Care Policies
-                      </button>
-                      .
-                    </span>
-                  </label>
+                {/* Terms + submit: last step only */}
+                <div className={regStep === 3 ? "space-y-3.5" : "hidden"}>
+                {/* Terms Checkbox (Nurse, Caregiver & MTP Terms & Conditions, managed by admin) */}
+                <div className="max-w-xl mx-auto pt-1">
+                  <StaffTermsAgreement checked={agreeTerms} onChange={setAgreeTerms} />
                 </div>
 
                 {/* Submit CTA Button */}
@@ -1389,6 +1522,29 @@ function LoginPage() {
                       </>
                     )}
                   </button>
+                </div>
+                </div>
+
+                {/* Step navigation */}
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  {regStep > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => goToStaffStep(regStep - 1)}
+                      className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-600 transition hover:bg-slate-50 cursor-pointer"
+                    >
+                      ← Back
+                    </button>
+                  ) : <span />}
+                  {regStep < 3 && (
+                    <button
+                      type="button"
+                      onClick={goNextStaffStep}
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#1e2a5a] via-[#2a3a78] to-[#1e2a5a] px-7 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-md shadow-[#1e2a5a]/20 transition hover:-translate-y-0.5 hover:shadow-lg cursor-pointer"
+                    >
+                      {["Next: Address & Work", "Next: Appointment Letter", "Next: Upload Documents"][regStep]} <span className="text-[#f4d793]">→</span>
+                    </button>
+                  )}
                 </div>
               </form>
               )}
@@ -2117,16 +2273,17 @@ function LoginPage() {
       `}</style>
 
       {/* Terms & Conditions Modal */}
-      {showTermsModal && (
+      {showTermsModal && role !== "customer" && (
+        <StaffTermsModal open onClose={() => setShowTermsModal(false)} onAccept={() => setAgreeTerms(true)} />
+      )}
+      {showTermsModal && role === "customer" && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-all duration-300 animate-fadeIn">
           <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden border border-slate-100 transform transition-all duration-300 scale-100 animate-scaleUp">
             
             {/* Modal Header */}
             <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
               <h3 className="font-sans text-base font-bold text-slate-800">
-                {role === "caretaker" 
-                  ? "Amma Seva – Nurse & Caregiver Terms & Conditions" 
-                  : "Amma Seva – Terms & Conditions"}
+                Amma Seva – Terms & Conditions
               </h3>
               <button 
                 type="button"

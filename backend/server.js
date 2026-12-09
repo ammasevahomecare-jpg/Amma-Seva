@@ -3695,7 +3695,8 @@ app.post('/api/caretaker/register', publicFormLimiter, loginLimiter, async (req,
     experienceDetails, workingLocations, availableTimings,
     state, city, googleMapLocation,
     experienceCertificate, policeVerification, additionalCertificates,
-    referredBy, otp
+    referredBy, otp,
+    appointmentLetter, referenceNo
   } = req.body
 
   if (!name || !phone || !specialty) {
@@ -3720,6 +3721,9 @@ app.post('/api/caretaker/register', publicFormLimiter, loginLimiter, async (req,
   }
   if (staffCategory !== 'CGV' && !isDocument(experienceCertificate)) {
     return res.status(400).json({ error: 'Experience Certificate (image or PDF) is required for nurses.' })
+  }
+  if (!isDocument(appointmentLetter)) {
+    return res.status(400).json({ error: 'Please upload your signed Appointment & Registration Letter (image or PDF).' })
   }
   const cleanPhone = String(phone).replace(/\D/g, '').slice(-10)
   const cleanEmail = (email || '').trim().toLowerCase()
@@ -3789,6 +3793,17 @@ app.post('/api/caretaker/register', publicFormLimiter, loginLimiter, async (req,
       referredBy: (referredBy || '').trim().toUpperCase()
     })
     
+    // Signed appointment letter + reference number (= the Employee ID given after approval)
+    try {
+      const claimedRef = await db.claimStaffReference(referenceNo, cleanPhone, [staffCategory === 'CGV' ? 'CGV' : 'NUR'])
+      await db.attachStaffRegistration('caregivers', newCaregiver.id, {
+        referenceNo: claimedRef,
+        appointmentLetter: await uploadToCloudinary(appointmentLetter)
+      })
+    } catch (e) {
+      console.error('[register] could not store appointment letter:', e)
+    }
+
     // Send professional onboarding confirmation email
     sendCaregiverRegistrationEmail(newCaregiver).catch(e => console.error('Onboarding email dispatch error:', e))
 
@@ -4292,11 +4307,16 @@ app.post('/api/mtp/register', publicFormLimiter, loginLimiter, async (req, res) 
     panDoc = '',
     drivingLicenseDoc = '',
     tenthCertificateDoc = '',
-    policeVerificationDoc = ''
+    policeVerificationDoc = '',
+    appointmentLetter = '',
+    referenceNo = ''
   } = req.body
 
   if (!name || !phone) {
     return res.status(400).json({ success: false, error: 'Full name and mobile number are required.' })
+  }
+  if (!/^(data:(image\/|application\/pdf)|https:\/\/)/.test(String(appointmentLetter || ''))) {
+    return res.status(400).json({ success: false, error: 'Please upload your signed Appointment & Registration Letter (image or PDF).' })
   }
   if (!isValidName(name)) {
     return res.status(400).json({ success: false, error: 'Please enter a valid full name (letters only, at least 3 characters).' })
@@ -4372,6 +4392,17 @@ app.post('/api/mtp/register', publicFormLimiter, loginLimiter, async (req, res) 
       policeVerificationDoc: policeVerificationDoc || '',
       status: 'Pending'
     })
+
+    // Signed appointment letter + reference number (= the Employee ID given after approval)
+    try {
+      const claimedRef = await db.claimStaffReference(referenceNo, cleanPhone, ['MTP'])
+      await db.attachStaffRegistration('mtps', newMTP.id, {
+        referenceNo: claimedRef,
+        appointmentLetter: await uploadToCloudinary(appointmentLetter)
+      })
+    } catch (e) {
+      console.error('[mtp register] could not store appointment letter:', e)
+    }
 
     // Safely clear OTPs after successful insertion
     await db.deleteOTP(cleanEmail)
@@ -6038,6 +6069,88 @@ app.delete('/api/faqs/:id', authenticateAdmin, async (req, res) => {
     }
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete FAQ.' })
+  }
+})
+
+// ---- Appointment letter reference number (= the Employee ID the person gets after approval) ----
+const staffReferenceLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 40, message: 'Too many requests. Please try again later.' })
+app.post('/api/staff-reference', staffReferenceLimiter, async (req, res) => {
+  try {
+    const role = String((req.body && req.body.role) || '').toLowerCase()
+    const category = { caregiver: 'CGV', nurse: 'NUR', mtp: 'MTP' }[role]
+    const phone = String((req.body && req.body.phone) || '').replace(/\D/g, '').slice(-10)
+    if (!category) return res.status(400).json({ error: 'Choose Nurse, Caregiver or MTP.' })
+    if (!isValidPhone(phone)) return res.status(400).json({ error: 'Enter a valid 10-digit mobile number first.' })
+    const referenceNo = await db.reserveStaffReference(category, phone, String((req.body && req.body.email) || '').trim().toLowerCase())
+    res.set('Cache-Control', 'no-store')
+    res.json({ success: true, referenceNo })
+  } catch (err) {
+    console.error('[staff-reference] error:', err)
+    res.status(500).json({ error: 'Could not generate the reference number. Please try again.' })
+  }
+})
+
+// ---- Staff Terms & Conditions (Nurse / Caregiver / MTP registration) ----
+app.get('/api/staff-terms', async (req, res) => {
+  try {
+    const list = await db.getStaffTerms()
+    res.set('Cache-Control', 'no-store')
+    res.json({ success: true, data: list.map(t => ({ id: t.id, body: t.body, position: t.position, updatedAt: t.updatedAt })) })
+  } catch (err) {
+    console.error('[staff-terms] list error:', err)
+    res.status(500).json({ error: 'Failed to retrieve terms.' })
+  }
+})
+
+const cleanTermBody = (v) => String(v == null ? '' : v).replace(/\r\n/g, '\n').trim()
+
+app.post('/api/admin/staff-terms', authenticateAdmin, async (req, res) => {
+  const body = cleanTermBody(req.body && req.body.body)
+  if (!body) return res.status(400).json({ error: 'Clause text is required.' })
+  if (body.length > 2000) return res.status(400).json({ error: 'Clause is too long (max 2000 characters).' })
+  try {
+    res.status(201).json({ success: true, data: await db.addStaffTerm(body) })
+  } catch (err) {
+    console.error('[staff-terms] add error:', err)
+    res.status(500).json({ error: 'Failed to add clause.' })
+  }
+})
+
+// NOTE: registered before "/:id" so "order" is not treated as an id
+app.put('/api/admin/staff-terms-order', authenticateAdmin, async (req, res) => {
+  const ids = req.body && req.body.ids
+  if (!Array.isArray(ids) || ids.some(i => !Number.isInteger(Number(i)))) return res.status(400).json({ error: 'ids must be a list of clause ids.' })
+  try {
+    await db.reorderStaffTerms(ids)
+    res.json({ success: true })
+  } catch (err) {
+    console.error('[staff-terms] reorder error:', err)
+    res.status(500).json({ error: 'Failed to reorder clauses.' })
+  }
+})
+
+app.put('/api/admin/staff-terms/:id', authenticateAdmin, async (req, res) => {
+  const body = cleanTermBody(req.body && req.body.body)
+  if (!body) return res.status(400).json({ error: 'Clause text is required.' })
+  if (body.length > 2000) return res.status(400).json({ error: 'Clause is too long (max 2000 characters).' })
+  try {
+    const updated = await db.updateStaffTerm(req.params.id, body)
+    if (!updated) return res.status(404).json({ error: 'Clause not found.' })
+    res.json({ success: true, data: updated })
+  } catch (err) {
+    console.error('[staff-terms] update error:', err)
+    res.status(500).json({ error: 'Failed to update clause.' })
+  }
+})
+
+app.delete('/api/admin/staff-terms/:id', authenticateAdmin, async (req, res) => {
+  try {
+    const ok = await db.deleteStaffTerm(req.params.id)
+    if (!ok) return res.status(404).json({ error: 'Clause not found.' })
+    res.json({ success: true })
+  } catch (err) {
+    console.error('[staff-terms] delete error:', err)
+    res.status(500).json({ error: 'Failed to delete clause.' })
   }
 })
 
