@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, Eye, Pencil, Plus, ScrollText, Trash2, X } f
 import { toast } from "sonner";
 import { StaffTermsModal } from "@/components/StaffTermsModal";
 import { fetchStaffTerms, type StaffTerm } from "@/lib/staffTerms";
+import { connectLive } from "@/lib/live";
 
 const authHeaders = () => ({
   "Content-Type": "application/json",
@@ -27,6 +28,24 @@ export function AdminStaffTerms() {
       .finally(() => setLoading(false));
   }, []);
   useEffect(load, [load]);
+
+  // another admin changing the terms shows up here at once (quiet re-load, keeps any clause being edited)
+  useEffect(() => {
+    const token = localStorage.getItem("ammaseva_admin_token");
+    if (!token) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = connectLive({
+      token,
+      onChange: () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => fetchStaffTerms().then(setTerms).catch(() => {}), 500);
+      },
+    });
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, []);
 
   const call = async (url: string, method: string, body?: unknown) => {
     const res = await fetch(url, { method, headers: authHeaders(), body: body === undefined ? undefined : JSON.stringify(body) });

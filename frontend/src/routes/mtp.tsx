@@ -36,6 +36,8 @@ import { RegistrationStepper } from "@/components/RegistrationStepper";
 import { AppointmentLetterStep } from "@/components/AppointmentLetterStep";
 import { SignedLetterTile } from "@/components/SignedLetterTile";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/registrationDraft";
+import { checkStaffRegistration } from "@/lib/registrationCheck";
+import { fileToCompactDataUrl } from "@/lib/imageCompress";
 
 const MTP_DRAFT_KEY = "ammaseva_reg_draft_mtp";
 const MTP_STEPS = ["Personal Details", "Address & Work", "Appointment Letter", "Documents"];
@@ -233,13 +235,14 @@ function MTPPage() {
       return;
     }
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setDoc(reader.result as string);
-      setDocName(file.name);
-      toast.success(`${file.name} attached successfully.`);
-    };
-    reader.readAsDataURL(file);
+    // photos are shrunk first so the final submit uploads quickly
+    fileToCompactDataUrl(file)
+      .then((dataUrl) => {
+        setDoc(dataUrl);
+        setDocName(file.name);
+        toast.success(`${file.name} attached successfully.`);
+      })
+      .catch(() => toast.error("Could not read that file. Please try another one."));
   };
 
   // Fetch dynamic MTP Tasks from DB
@@ -364,8 +367,21 @@ function MTPPage() {
     return true;
   };
 
-  const goNextMtpStep = () => {
-    if (validateMtpStep(regStep)) goToMtpStep(regStep + 1);
+  const [checkingStep, setCheckingStep] = useState(false);
+  const goNextMtpStep = async () => {
+    if (!validateMtpStep(regStep)) return;
+    // Already registered? Tell the person now, not after four steps.
+    if (regStep === 0) {
+      setCheckingStep(true);
+      const taken = await checkStaffRegistration("mtp", phone, email);
+      setCheckingStep(false);
+      if (taken) {
+        toast.error(taken);
+        focusField("mtp-phone-input");
+        return;
+      }
+    }
+    goToMtpStep(regStep + 1);
   };
 
   const toggleRole = (roleLabel: string) => {
@@ -1717,9 +1733,10 @@ function MTPPage() {
                     <button
                       type="button"
                       onClick={goNextMtpStep}
-                      className="inline-flex items-center gap-2 btn-gold px-9 py-3.5 text-sm font-bold shadow-lg shadow-gold/25 cursor-pointer hover:scale-[1.02] active:scale-[0.98] transition-all"
+                      disabled={checkingStep}
+                      className="inline-flex items-center gap-2 btn-gold px-9 py-3.5 text-sm font-bold shadow-lg shadow-gold/25 cursor-pointer hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-60 disabled:cursor-wait"
                     >
-                      {["Next: Address & Work", "Next: Appointment Letter", "Next: Upload Documents"][regStep]} →
+                      {checkingStep ? "Checking…" : ["Next: Address & Work", "Next: Appointment Letter", "Next: Upload Documents"][regStep]} →
                     </button>
                   )}
                 </div>

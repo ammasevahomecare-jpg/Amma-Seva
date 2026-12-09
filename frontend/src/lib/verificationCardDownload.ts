@@ -5,6 +5,8 @@
  * Only available for staff the admin has approved.
  */
 
+import { drawSignatureInk } from "./idCardDownload";
+
 export interface VerificationCardData {
   employeeId?: string;
   name: string;
@@ -279,16 +281,12 @@ export async function generateVerificationCardBlob(data: VerificationCardData): 
   ctx.font = `700 27px ${FONT}`;
   ctx.fillText(formatApprovalDate(data.approvedAt), 740, 1414);
 
-  // Signature: the supplied image, same aspect ratio, white background dropped with multiply
-  // (strokes occupy roughly x 235-1190, y 110-1060 of the 1254px square)
-  const sx = 238, sy = 108, sw = 960, sh = 960;
-  const dh = 146;
+  // Signature: the supplied image as clean ink (no paper box, slightly bolder hairlines so the whole
+  // signature shows on phones). Strokes occupy roughly x 245-1190, y 115-1060 of the 1254px square.
+  const sx = 245, sy = 115, sw = 945, sh = 945;
+  const dh = 138;
   const dw = dh * (sw / sh);
-  ctx.save();
-  ctx.globalCompositeOperation = "multiply";
-  // drawn twice so the thin hairline strokes (bottom loop, tail) stay clearly visible on phone screens
-  for (let i = 0; i < 2; i++) ctx.drawImage(signature, sx, sy, sw, sh, 672 - dw / 2, 1121, dw, dh);
-  ctx.restore();
+  drawSignatureInk(ctx, signature, sx, sy, sw, sh, 672 - dw / 2, 1126, dw, dh, 1);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Canvas toBlob returned null"))), "image/png", 1.0);

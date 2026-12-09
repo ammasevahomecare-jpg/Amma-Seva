@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { SiteLayout } from "@/components/SiteLayout";
 import { DocumentViewerModal } from "@/components/DocumentViewerModal";
 import { DeleteAccountSection } from "@/components/DeleteAccountSection";
@@ -7,6 +7,7 @@ import { validateName, validatePhone, validateEmail, validateAddress, sanitizeIn
 import { fetchServices, type Service } from "../lib/services";
 import { downloadIdCardImage, getCleanIdCardDesignation } from "@/lib/idCardDownload";
 import { IdCardPreview } from "@/components/IdCardPreview";
+import { connectLive } from "@/lib/live";
 import { buildVerificationCardData, downloadVerificationCard, generateVerificationCardBlob } from "@/lib/verificationCardDownload";
 import { 
   Calendar, Clock, MapPin, User, Users, FileText, CheckCircle2, 
@@ -329,11 +330,14 @@ function CustomerDashboard() {
   };
 
   // Fetch caretaker assigned bookings
-  const fetchCaretakerBookings = async () => {
+  const fetchCaretakerBookings = async (opts?: any) => {
+    const silent = !!opts && opts.silent === true;
     const token = localStorage.getItem("ammaseva_caretaker_token");
     if (!token) return;
-    setIsLoading(true);
-    setDashboardError(null);
+    if (!silent) {
+      setIsLoading(true);
+      setDashboardError(null);
+    }
     try {
       const res = await fetch("/api/caretaker/bookings", {
         headers: { "Authorization": `Bearer ${token}` }
@@ -350,7 +354,7 @@ function CustomerDashboard() {
     } catch (err: any) {
       setDashboardError(err.message || "Failed to load assigned shifts.");
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
@@ -418,11 +422,14 @@ function CustomerDashboard() {
   };
 
   // Fetch caretaker profile
-  const fetchCaretakerProfile = async () => {
+  const fetchCaretakerProfile = async (opts?: any) => {
+    const silent = !!opts && opts.silent === true;
     const token = localStorage.getItem("ammaseva_caretaker_token");
     if (!token) return;
-    setIsLoading(true);
-    setCaretakerError(null);
+    if (!silent) {
+      setIsLoading(true);
+      setCaretakerError(null);
+    }
     try {
       const res = await fetch("/api/caretaker/profile", {
         headers: { "Authorization": `Bearer ${token}` }
@@ -439,6 +446,7 @@ function CustomerDashboard() {
       setCaretaker(details);
       setCaretakerReviews(details.reviews || []);
       setCaretakerAvgRating(details.rating !== undefined ? details.rating : 0);
+      if (silent) return; // live refresh: never overwrite what the person may be typing in the profile form
       setCaretakerName(details.name || "");
       setCaretakerPhone(details.phone || "");
       setCaretakerSpecialty(details.specialty || "Elderly Care");
@@ -457,9 +465,9 @@ function CustomerDashboard() {
       setCaretakerPoliceVerification(details.policeVerification || "");
       setCaretakerAdditionalCertificates(details.additionalCertificates || "");
     } catch (err: any) {
-      setCaretakerError(err.message || "Failed to load profile.");
+      if (!silent) setCaretakerError(err.message || "Failed to load profile.");
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
@@ -489,10 +497,11 @@ function CustomerDashboard() {
   };
 
   // Fetch caretaker referrals network intelligence
-  const fetchCaretakerReferrals = async () => {
+  const fetchCaretakerReferrals = async (opts?: any) => {
+    const silent = !!opts && opts.silent === true;
     const token = localStorage.getItem("ammaseva_caretaker_token");
     if (!token) return;
-    setIsLoadingReferrals(true);
+    if (!silent) setIsLoadingReferrals(true);
     try {
       const res = await fetch("/api/caretaker/referrals", {
         headers: { "Authorization": `Bearer ${token}` }
@@ -508,7 +517,7 @@ function CustomerDashboard() {
     } catch (err) {
       console.error("Failed to load caretaker referrals:", err);
     } finally {
-      setIsLoadingReferrals(false);
+      if (!silent) setIsLoadingReferrals(false);
     }
   };
 
@@ -871,10 +880,11 @@ function CustomerDashboard() {
   const [gigClaimError, setGigClaimError] = useState<string | null>(null);
 
   // Fetch available on-demand MTP gigs
-  const fetchAvailableGigs = async () => {
+  const fetchAvailableGigs = async (opts?: any) => {
+    const silent = !!opts && opts.silent === true;
     const token = localStorage.getItem("ammaseva_caretaker_token");
     if (!token) return;
-    setIsLoadingGigs(true);
+    if (!silent) setIsLoadingGigs(true);
     try {
       const res = await fetch("/api/mtp/available-gigs", {
         headers: { "Authorization": `Bearer ${token}` }
@@ -896,7 +906,7 @@ function CustomerDashboard() {
     } catch (e) {
       console.error("Failed to fetch available gigs", e);
     } finally {
-      setIsLoadingGigs(false);
+      if (!silent) setIsLoadingGigs(false);
     }
   };
 
@@ -1042,6 +1052,33 @@ function CustomerDashboard() {
       };
     }
   }, [isCaretaker, caretaker?.isMtp, caretaker?.status]);
+
+  // Live updates for Nurse / Caregiver / MTP: approvals, bookings, gigs and referrals refresh by themselves
+  const liveRefresh = useRef<() => void>(() => {});
+  liveRefresh.current = () => {
+    fetchCaretakerProfile({ silent: true });
+    fetchCaretakerBookings({ silent: true });
+    fetchCaretakerReferrals({ silent: true });
+    fetchAnnouncements("caretaker");
+    fetchAvailableGigs({ silent: true });
+  };
+  useEffect(() => {
+    if (!isCaretaker) return;
+    const token = localStorage.getItem("ammaseva_caretaker_token");
+    if (!token) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = connectLive({
+      token,
+      onChange: () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => liveRefresh.current(), 700);
+      },
+    });
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [isCaretaker]);
 
   useEffect(() => {
     if (isCaretaker && activeCaregiverTab === "referrals") {

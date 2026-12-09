@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState, useEffect, Component, type ErrorInfo, type ReactNode } from "react";
+import { useState, useEffect, useRef, Component, type ErrorInfo, type ReactNode } from "react";
 import { SiteLayout } from "@/components/SiteLayout";
 import { DocumentViewerModal } from "@/components/DocumentViewerModal";
 import { MonthlyLedgerRegisters } from "@/components/MonthlyLedgerRegisters";
@@ -7,6 +7,7 @@ import { validateName, validatePhone, validateEmail, validateAddress, validateAa
 import { downloadIdCardImage, getCleanIdCardDesignation } from "@/lib/idCardDownload";
 import { IdCardPreview } from "@/components/IdCardPreview";
 import { AdminStaffTerms } from "@/components/AdminStaffTerms";
+import { connectLive } from "@/lib/live";
 import logoAsset from "@/assets/amma-seva-logo.png";
 import {
   Trash2, RefreshCw, Mail, Phone, MapPin, ClipboardList,
@@ -215,6 +216,8 @@ interface Caregiver {
   experienceCertificate?: string;
   policeVerification?: string;
   additionalCertificates?: string;
+  appointmentLetter?: string;
+  referenceNo?: string;
   rating?: number | string;
   reviews?: any[];
   uniqueId?: string;
@@ -1657,9 +1660,34 @@ function AdminPage() {
   }, []);
 
   // Fetch all dashboard data
-  const fetchDashboardData = async () => {
-    setIsLoading(true);
-    setError(null);
+  // Live updates: re-load quietly whenever the server reports a change (no manual refresh needed)
+  const latestFetch = useRef<() => void>(() => {});
+  latestFetch.current = () => fetchDashboardData({ silent: true });
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    const token = localStorage.getItem("ammaseva_admin_token");
+    if (!token) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = connectLive({
+      token,
+      onChange: () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => latestFetch.current(), 800);
+      },
+    });
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [isLoggedIn]);
+
+  // `onClick={fetchDashboardData}` passes an event, so only an explicit { silent: true } counts
+  const fetchDashboardData = async (opts?: any) => {
+    const silent = !!opts && opts.silent === true;
+    if (!silent) {
+      setIsLoading(true);
+      setError(null);
+    }
     const token = localStorage.getItem("ammaseva_admin_token");
 
     const fetchWithAuth = async (url: string) => {
@@ -1846,9 +1874,9 @@ function AdminPage() {
       if (err instanceof Error && err.message === "Unauthorized") {
         return; // Redirect handled by handleLogout
       }
-      setError("Failed to sync database logs. Please verify backend state.");
+      if (!silent) setError("Failed to sync database logs. Please verify backend state.");
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
@@ -6492,6 +6520,19 @@ function AdminPage() {
                                       </button>
                                     ) : <span className="text-slate-300 block text-[10px]">❌ Police verification</span>}
 
+                                    {c.appointmentLetter ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => openDocViewer(c.appointmentLetter, `Signed Appointment Letter${c.referenceNo ? " (" + c.referenceNo + ")" : ""}`, c.name, "Staff / Nurse Verification")}
+                                        className="text-[#c9a24c] font-bold hover:underline flex items-center gap-1 text-[10px] cursor-pointer text-left"
+                                      >
+                                        <Eye className="h-2.5 w-2.5" /> Signed Appointment Letter
+                                      </button>
+                                    ) : <span className="text-slate-300 block text-[10px]">❌ Signed appointment letter</span>}
+                                    {c.referenceNo ? (
+                                      <span className="block text-[10px] font-mono font-bold text-slate-500">Ref: {c.referenceNo}</span>
+                                    ) : null}
+
                                     {c.additionalCertificates ? (
                                       <button
                                         type="button"
@@ -9462,6 +9503,31 @@ function AdminPage() {
                                         className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shrink-0 transition-colors shadow-2xs flex items-center gap-1 cursor-pointer"
                                       >
                                         <Eye className="h-3 w-3" /> View PCC
+                                      </button>
+                                    ) : (
+                                      <span className="text-[10px] bg-rose-100 text-rose-700 px-2 py-0.5 rounded font-bold">Missing</span>
+                                    )}
+                                  </div>
+
+                                  {/* Signed Appointment Letter */}
+                                  <div className="sm:col-span-2 p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <FileText className="h-4 w-4 text-primary shrink-0" />
+                                      <div className="min-w-0">
+                                        <div className="font-bold text-xs text-primary truncate">Signed Appointment Letter</div>
+                                        <div className="text-[10px] text-slate-500">
+                                          {selectedMTPDetail.appointmentLetter ? "Uploaded & Available" : "Not Provided"}
+                                          {selectedMTPDetail.referenceNo ? ` · Ref ${selectedMTPDetail.referenceNo}` : ""}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    {selectedMTPDetail.appointmentLetter ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => openDocViewer(selectedMTPDetail.appointmentLetter, `Signed Appointment Letter${selectedMTPDetail.referenceNo ? " (" + selectedMTPDetail.referenceNo + ")" : ""}`, selectedMTPDetail.name, "MTP Partner Verification")}
+                                        className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shrink-0 transition-colors shadow-2xs flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Eye className="h-3 w-3" /> View Letter
                                       </button>
                                     ) : (
                                       <span className="text-[10px] bg-rose-100 text-rose-700 px-2 py-0.5 rounded font-bold">Missing</span>

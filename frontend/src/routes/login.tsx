@@ -15,6 +15,8 @@ import { RegistrationStepper } from "@/components/RegistrationStepper";
 import { AppointmentLetterStep } from "@/components/AppointmentLetterStep";
 import { SignedLetterTile } from "@/components/SignedLetterTile";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/registrationDraft";
+import { checkStaffRegistration } from "@/lib/registrationCheck";
+import { fileToCompactDataUrl } from "@/lib/imageCompress";
 
 const STAFF_DRAFT_KEY = "ammaseva_reg_draft_staff";
 const STAFF_STEPS = ["Personal Details", "Address & Work", "Appointment Letter", "Documents"];
@@ -146,11 +148,8 @@ function LoginPage() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>, setFileState: (val: string) => void) => {
     const file = e.target.files?.[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFileState(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+      // photos are shrunk first so the final submit uploads quickly
+      fileToCompactDataUrl(file).then(setFileState).catch(() => {});
     }
   };
 
@@ -271,12 +270,23 @@ function LoginPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const goNextStaffStep = () => {
+  const goNextStaffStep = async () => {
     const problem = validateStaffStep(regStep);
     if (problem) {
       setError(problem);
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
+    }
+    // Already registered? Tell the person now, not after four steps.
+    if (regStep === 0) {
+      setIsLoading(true);
+      const taken = await checkStaffRegistration("caretaker", phone, email);
+      setIsLoading(false);
+      if (taken) {
+        setError(taken);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
     }
     goToStaffStep(regStep + 1);
   };
@@ -935,6 +945,11 @@ function LoginPage() {
                           </>
                         )}
                       </button>
+                      {isLoading && (
+                        <p className="text-center text-[11px] font-semibold text-slate-500">
+                          Uploading your documents securely — this can take up to a minute on a slow network. Please keep this page open.
+                        </p>
+                      )}
                     </div>
                   </form>
                 </div>
@@ -1540,9 +1555,10 @@ function LoginPage() {
                     <button
                       type="button"
                       onClick={goNextStaffStep}
-                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#1e2a5a] via-[#2a3a78] to-[#1e2a5a] px-7 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-md shadow-[#1e2a5a]/20 transition hover:-translate-y-0.5 hover:shadow-lg cursor-pointer"
+                      disabled={isLoading}
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#1e2a5a] via-[#2a3a78] to-[#1e2a5a] px-7 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-md shadow-[#1e2a5a]/20 transition hover:-translate-y-0.5 hover:shadow-lg cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                     >
-                      {["Next: Address & Work", "Next: Appointment Letter", "Next: Upload Documents"][regStep]} <span className="text-[#f4d793]">→</span>
+                      {isLoading && regStep === 0 ? "Checking…" : ["Next: Address & Work", "Next: Appointment Letter", "Next: Upload Documents"][regStep]} <span className="text-[#f4d793]">→</span>
                     </button>
                   )}
                 </div>

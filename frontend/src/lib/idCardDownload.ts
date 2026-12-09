@@ -174,6 +174,21 @@ function keyOutLight(src: HTMLImageElement, sx: number, sy: number, sw: number, 
   return c;
 }
 
+/**
+ * Draws the signature as clean dark ink: the white paper is removed (no box around it) and the hairline
+ * strokes are thickened slightly so the whole signature, including the bottom loop, stays visible on phones.
+ */
+export function drawSignatureInk(
+  ctx: CanvasRenderingContext2D, src: HTMLImageElement,
+  sx: number, sy: number, sw: number, sh: number,
+  dx: number, dy: number, dw: number, dh: number, spread = 1,
+) {
+  const ink = keyOutLight(src, sx, sy, sw, sh, dw * 4, dh * 4);
+  for (const [ox, oy] of [[0, 0], [-spread, 0], [spread, 0], [0, -spread], [0, spread]]) {
+    ctx.drawImage(ink, dx + ox, dy + oy, dw, dh);
+  }
+}
+
 /** Round gold "VERIFIED" seal (scalloped medal, logo, navy ribbon, check) drawn between the signature and the QR code. */
 function drawVerifiedSeal(ctx: CanvasRenderingContext2D, cx: number, cy: number, d: number, logoSrc: HTMLImageElement) {
   const R = d / 2;
@@ -367,8 +382,7 @@ export async function generateIdCardBlob(data: IdCardData): Promise<Blob> {
     const sx = 225, sy = 100, sw = 975, sh = 970;
     const dh = 104;
     const dw = dh * (sw / sh);
-    const sigImg = keyOutLight(signature, sx, sy, sw, sh, dw * 4, dh * 4);
-    for (let i = 0; i < 2; i++) ctx.drawImage(sigImg, 150 - dw / 2, 846, dw, dh);
+    drawSignatureInk(ctx, signature, sx, sy, sw, sh, 150 - dw / 2, 846, dw, dh, 0.45);
     ctx.save();
     ctx.strokeStyle = "#8a97b5";
     ctx.lineWidth = 1.5;

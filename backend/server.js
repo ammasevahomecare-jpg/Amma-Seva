@@ -10,6 +10,7 @@ import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
 import Razorpay from 'razorpay'
 import crypto from 'crypto'
+import { createLiveHub } from './live.js'
 import http from 'http'
 import https from 'https'
 
@@ -1450,6 +1451,14 @@ app.use(cors({
   credentials: true
 }))
 app.use(express.json({ limit: '20mb' }))
+
+// Live updates: every successful write tells connected admin / staff screens to refresh themselves (see live.js)
+const live = createLiveHub({ verify: (token) => jwt.verify(token, JWT_SECRET) })
+app.use(live.middleware)
+app.get('/api/live/version', (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  res.json({ v: live.version() })
+})
 app.use(express.urlencoded({ limit: '20mb', extended: true }))
 
 // Simple in-memory rate limiter (per IP + key) to stop OTP / SMS abuse and brute force
@@ -2316,6 +2325,52 @@ app.post('/api/admin/login', loginLimiter, async (req, res) => {
 })
 
 // POST send OTP for Registration (MTP, Caregiver, Customer/User)
+// Early "is this mobile / email already registered?" check for the registration wizard (sends nothing, creates nothing)
+const registrationCheckLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 60, message: 'Too many checks. Please try again in a few minutes.' })
+app.post('/api/auth/check-registration', registrationCheckLimiter, async (req, res) => {
+  try {
+    const role = String((req.body && req.body.role) || '')
+    const cleanPhone = String((req.body && req.body.phone) || '').replace(/\D/g, '').slice(-10)
+    const cleanEmail = String((req.body && req.body.email) || '').trim().toLowerCase()
+    if (!['caretaker', 'caregiver', 'mtp'].includes(role)) return res.status(400).json({ success: false, error: 'Invalid registration type.' })
+    if (cleanPhone.length !== 10) return res.status(400).json({ success: false, error: 'Valid 10-digit Indian mobile number is required.' })
+    if (cleanEmail && !isValidEmail(cleanEmail)) return res.status(400).json({ success: false, error: 'Valid email address is required.' })
+    if (isAdminIdentifier(cleanEmail) || isAdminIdentifier(cleanPhone)) {
+      return res.status(409).json({ success: false, error: 'This mobile number or email cannot be used for registration.' })
+    }
+    const isMtp = role === 'mtp'
+    const sameType = isMtp
+      ? ((await db.getMTPByPhone(cleanPhone)) || (cleanEmail ? await db.getMTPByEmail(cleanEmail) : null))
+      : ((await db.getCaregiverByPhone(cleanPhone)) || (cleanEmail ? await db.getCaregiverByEmail(cleanEmail) : null))
+    if (sameType) {
+      return res.status(409).json({
+        success: false,
+        field: 'account',
+        error: isMtp
+          ? 'An MTP partner account with this mobile number or email already exists. Please Sign In with OTP.'
+          : 'A caregiver profile with this mobile number or email already exists. Please Sign In with OTP.'
+      })
+    }
+    // one mobile / email can belong to only ONE account type
+    const other = (await db.getUserByPhone(cleanPhone)) || (cleanEmail ? await db.getUserByEmail(cleanEmail) : null) ||
+      (isMtp
+        ? ((await db.getCaregiverByPhone(cleanPhone)) || (cleanEmail ? await db.getCaregiverByEmail(cleanEmail) : null))
+        : ((await db.getMTPByPhone(cleanPhone)) || (cleanEmail ? await db.getMTPByEmail(cleanEmail) : null)))
+    if (other) {
+      return res.status(409).json({
+        success: false,
+        field: 'account',
+        error: 'This mobile number or email is already registered with another Amma Seva account type. Please Sign In with OTP, or contact Amma Seva support.'
+      })
+    }
+    res.json({ success: true, available: true })
+  } catch (err) {
+    console.error('[check-registration] error:', err)
+    // do not block the person: the final submit checks again
+    res.json({ success: true, available: true, unchecked: true })
+  }
+})
+
 app.post('/api/auth/send-registration-otp', otpSendLimiter, async (req, res) => {
   const { phone, email, name, role = 'customer' } = req.body
   const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10)
@@ -3765,13 +3820,25 @@ app.post('/api/caretaker/register', publicFormLimiter, loginLimiter, async (req,
       return res.status(409).json({ error: 'A caretaker profile with this mobile number already exists.' })
     }
 
-    const uploadedProfilePhoto = await uploadToCloudinary(profilePhoto)
-    const uploadedAadhaar = await uploadToCloudinary(aadhaar)
-    const uploadedPan = await uploadToCloudinary(pan)
-    const uploadedCertificates = await uploadToCloudinary(certificates)
-    const uploadedExperienceCert = await uploadToCloudinary(experienceCertificate)
-    const uploadedPoliceVerification = await uploadToCloudinary(policeVerification)
-    const uploadedAdditionalCertificates = await uploadToCloudinary(additionalCertificates)
+    const [
+      uploadedProfilePhoto,
+      uploadedAadhaar,
+      uploadedPan,
+      uploadedCertificates,
+      uploadedExperienceCert,
+      uploadedPoliceVerification,
+      uploadedAdditionalCertificates,
+      uploadedAppointmentLetter
+    ] = await Promise.all([
+      uploadToCloudinary(profilePhoto),
+      uploadToCloudinary(aadhaar),
+      uploadToCloudinary(pan),
+      uploadToCloudinary(certificates),
+      uploadToCloudinary(experienceCertificate),
+      uploadToCloudinary(policeVerification),
+      uploadToCloudinary(additionalCertificates),
+      uploadToCloudinary(appointmentLetter)
+    ])
 
     const newCaregiver = await db.addCaregiverWithPassword({ 
       name, phone: cleanPhone, email: cleanEmail, specialty, experience, 
@@ -3798,7 +3865,7 @@ app.post('/api/caretaker/register', publicFormLimiter, loginLimiter, async (req,
       const claimedRef = await db.claimStaffReference(referenceNo, cleanPhone, [staffCategory === 'CGV' ? 'CGV' : 'NUR'])
       await db.attachStaffRegistration('caregivers', newCaregiver.id, {
         referenceNo: claimedRef,
-        appointmentLetter: await uploadToCloudinary(appointmentLetter)
+        appointmentLetter: uploadedAppointmentLetter
       })
     } catch (e) {
       console.error('[register] could not store appointment letter:', e)
@@ -6572,7 +6639,8 @@ const startServer = async () => {
       await new Promise(r => setTimeout(r, 5000))
     }
   }
-  app.listen(PORT, () => {
+  const httpServer = app.listen(PORT, () => {
+    live.attach(httpServer)
     console.log(`🚀 Amma Seva Backend running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`)
 
     // Start automated 1-hour staff shift reminder background scheduler (every 5 minutes)
