@@ -3240,7 +3240,7 @@ export const db = {
         if (row.approvedAt) await pool.query(`UPDATE ${table} SET approvedAt = NULL WHERE id = ?`, [Number(id)])
         return ''
       }
-      if (opts.statusChanged && !row.approvedAt) {
+      if (!row.approvedAt) { // also fills it in for staff approved before the date was recorded
         await pool.query(`UPDATE ${table} SET approvedAt = ? WHERE id = ?`, [new Date().toISOString(), Number(id)])
       }
       if (row.employeeId) return row.employeeId
@@ -3265,7 +3265,7 @@ export const db = {
       return ''
     }
     let changed = false
-    if (opts.statusChanged && !row.approvedAt) {
+    if (!row.approvedAt) { // also fills it in for staff approved before the date was recorded
       row.approvedAt = new Date().toISOString()
       changed = true
     }
