@@ -15,16 +15,17 @@
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.3",
-    "mysql2": "^3.26.0",
-    "nodemailer": "^10.1.4",
+    "mysql2": "^3.26.5",
+    "nodemailer": "^10.6.5",
     "razorpay": "^2.9.8"
   },
   "overrides": {
     "body-parser": "^1.20.9",
     "follow-redirects": "^1.16.2",
-    "minimatch": "^11.0.1",
+    "minimatch": "^11.0.12",
+    "form-data": "^4.0.7",
     "qs": "^6.16.1",
-    "nodemailer": "^10.1.4",
+    "nodemailer": "^10.6.5",
     "axios": "^1.21.1",
     "proxy-addr": "^2.0.8",
     "compression": "^1.8.2"
